@@ -86,7 +86,7 @@ fn visual_styles_map_to_fill_stroke_effects() {
     ));
     let effects = frame.container.effects.as_ref().unwrap();
     assert!(matches!(&effects[0], PenEffect::Shadow(shadow)
-        if shadow.offset_y == 4.0 && shadow.blur == 8.0 && shadow.color == "#00000040"));
+        if shadow.offset_y_px() == 4.0 && shadow.blur_px() == 8.0 && shadow.color == "#00000040"));
     assert_eq!(frame.container.clip_content, Some(true));
 }
 

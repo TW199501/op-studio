@@ -22,7 +22,9 @@ use crate::node_id::NodeId;
 use crate::pen_node_ext::PenNodeExt;
 use crate::state::EditorState;
 use crate::walkers::find_node_mut;
-use jian_ops_schema::node::{BoolOrExpression, FontWeight, PenNode, TextContent};
+use jian_ops_schema::node::{
+    BoolOrExpression, FontWeight, NumberOrExpression, PenNode, TextContent,
+};
 use jian_ops_schema::style::{BlurBody, PenEffect, PenStroke, ShadowBody, StrokeThickness};
 
 impl EditorState {
@@ -396,10 +398,10 @@ impl EditorState {
             "shadow" => PenEffect::Shadow(ShadowBody {
                 inner: None,
                 visible: None,
-                offset_x: 4.0,
-                offset_y: 4.0,
-                blur: 8.0,
-                spread: 0.0,
+                offset_x: NumberOrExpression::Number(4.0),
+                offset_y: NumberOrExpression::Number(4.0),
+                blur: NumberOrExpression::Number(8.0),
+                spread: NumberOrExpression::Number(0.0),
                 color: "#00000040".to_string(),
             }),
             "blur" => PenEffect::Blur(BlurBody {
@@ -476,10 +478,18 @@ impl EditorState {
             return false;
         };
         match (effect, field) {
-            (PenEffect::Shadow(s), EffectField::OffsetX) => s.offset_x = value,
-            (PenEffect::Shadow(s), EffectField::OffsetY) => s.offset_y = value,
-            (PenEffect::Shadow(s), EffectField::Blur) => s.blur = value.max(0.0),
-            (PenEffect::Shadow(s), EffectField::Spread) => s.spread = value,
+            (PenEffect::Shadow(s), EffectField::OffsetX) => {
+                s.offset_x = NumberOrExpression::Number(value as f64)
+            }
+            (PenEffect::Shadow(s), EffectField::OffsetY) => {
+                s.offset_y = NumberOrExpression::Number(value as f64)
+            }
+            (PenEffect::Shadow(s), EffectField::Blur) => {
+                s.blur = NumberOrExpression::Number(value.max(0.0) as f64)
+            }
+            (PenEffect::Shadow(s), EffectField::Spread) => {
+                s.spread = NumberOrExpression::Number(value as f64)
+            }
             (PenEffect::Blur(b), EffectField::Radius)
             | (PenEffect::BackgroundBlur(b), EffectField::Radius) => b.radius = value.max(0.0),
             _ => return false,

@@ -112,9 +112,9 @@ fn multiple_outer_and_inset_shadows_are_preserved() {
     let (effects, warnings) = run(|context| map_effects(&style, context).unwrap());
     assert_eq!(effects.len(), 2);
     assert!(matches!(&effects[0], PenEffect::Shadow(shadow)
-        if shadow.inner == Some(true) && shadow.spread == 3.0 && shadow.color == "#00000040"));
+        if shadow.inner == Some(true) && shadow.spread_px() == 3.0 && shadow.color == "#00000040"));
     assert!(matches!(&effects[1], PenEffect::Shadow(shadow)
-        if shadow.inner.is_none() && shadow.offset_x == 4.0 && shadow.color == "#ff0000"));
+        if shadow.inner.is_none() && shadow.offset_x_px() == 4.0 && shadow.color == "#ff0000"));
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -223,7 +223,7 @@ fn text_shadow_keeps_the_first_layer_and_reports_the_rest() {
         panic!("expected exactly one shadow, found {effects:?}")
     };
     assert_eq!(
-        (shadow.offset_x, shadow.offset_y, shadow.blur),
+        (shadow.offset_x_px(), shadow.offset_y_px(), shadow.blur_px()),
         (1.0, 2.0, 3.0)
     );
     assert_eq!(shadow.color, "#ff0000");
@@ -271,7 +271,7 @@ fn text_shadow_rejects_the_box_shadow_only_grammar() {
     let [PenEffect::Shadow(shadow)] = effects.as_slice() else {
         panic!("expected a box shadow, found {effects:?}")
     };
-    assert_eq!((shadow.spread, shadow.inner), (4.0, Some(true)));
+    assert_eq!((shadow.spread_px(), shadow.inner), (4.0, Some(true)));
 }
 
 /// The schema keeps effects per text NODE, so a shadow authored on an inline

@@ -358,6 +358,7 @@ fn right_only_stroke_width(props: &ContainerProps) -> Option<f32> {
     let thickness = &props.stroke.as_ref()?.thickness;
     let sides = match thickness {
         StrokeThickness::Uniform(_) => return None,
+        StrokeThickness::Expression(_) => return None,
         StrokeThickness::PerSide([top, right, bottom, left]) => [*top, *right, *bottom, *left],
         StrokeThickness::Sided(sides) => [
             sides.top.unwrap_or(0.0),

@@ -1,6 +1,7 @@
 use crate::import_warning::ImportWarning;
 use jian_ops_schema::node::container::CornerRadius;
 use jian_ops_schema::node::ImageSrc;
+use jian_ops_schema::node::NumberOrExpression;
 use jian_ops_schema::style::{
     BlendMode, BlurBody, GradientStop, ImageFillBody, LinearGradientBody, PenEffect, PenFill,
     PenStroke, RadialGradientBody, ShadowBody, SolidFillBody, StrokeAlign, StrokeThickness,
@@ -521,10 +522,10 @@ fn map_shadow(
     Some(ShadowBody {
         inner: inner.then_some(true),
         visible: None,
-        offset_x: lengths[0],
-        offset_y: lengths[1],
-        blur: lengths.get(2).copied().unwrap_or(0.0).max(0.0),
-        spread: lengths.get(3).copied().unwrap_or(0.0),
+        offset_x: NumberOrExpression::Number(lengths[0] as f64),
+        offset_y: NumberOrExpression::Number(lengths[1] as f64),
+        blur: NumberOrExpression::Number(lengths.get(2).copied().unwrap_or(0.0).max(0.0) as f64),
+        spread: NumberOrExpression::Number(lengths.get(3).copied().unwrap_or(0.0) as f64),
         color,
     })
 }

@@ -136,7 +136,7 @@ fn computed_order_box_shadow_parses() {
     let effects = card.container.effects.as_ref().expect("shadow");
     assert!(
         matches!(&effects[0], jian_ops_schema::style::PenEffect::Shadow(shadow)
-        if shadow.offset_y == 4.0 && shadow.blur == 8.0 && shadow.color == "#00000040")
+        if shadow.offset_y_px() == 4.0 && shadow.blur_px() == 8.0 && shadow.color == "#00000040")
     );
 }
 

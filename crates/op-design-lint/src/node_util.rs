@@ -232,7 +232,11 @@ pub fn first_fill_color(node: &PenNode) -> Option<&str> {
 /// thickness is reduced via [`stroke_thickness_max`].
 pub fn has_stroke(node: &PenNode) -> bool {
     match stroke(node) {
-        Some(s) => stroke_thickness_max(&s.thickness) > 0.0,
+        Some(s) => match &s.thickness {
+            // A live `$variable` reference is a stroke, not a zero width.
+            StrokeThickness::Expression(expr) => !expr.trim().is_empty(),
+            thickness => stroke_thickness_max(thickness) > 0.0,
+        },
         None => false,
     }
 }
@@ -241,14 +245,9 @@ pub fn has_stroke(node: &PenNode) -> bool {
 /// `Uniform` → its value; `PerSide` → max of the 4; `Sided` → max of the
 /// present sides (a missing side is `0.0`).
 pub fn stroke_thickness_max(thickness: &StrokeThickness) -> f32 {
-    match thickness {
-        StrokeThickness::Uniform(v) => *v,
-        StrokeThickness::PerSide(sides) => sides.iter().copied().fold(0.0_f32, f32::max),
-        StrokeThickness::Sided(s) => [s.top, s.right, s.bottom, s.left]
-            .into_iter()
-            .flatten()
-            .fold(0.0_f32, f32::max),
-    }
+    // Unresolved `$variable` thicknesses report 0 until the canvas resolver
+    // substitutes them before layout/render.
+    thickness.max_px().unwrap_or(0.0)
 }
 
 /// Port of pen-core `isNodeVisible` (`layout/engine.ts:44-49`):

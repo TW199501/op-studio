@@ -145,6 +145,7 @@ pub(super) fn set_stroke_width_preserving_sides(stroke: &mut PenStroke, width: f
             bottom: scaled_side_width(sides.bottom, width),
             left: scaled_side_width(sides.left, width),
         }),
+        StrokeThickness::Expression(_) => StrokeThickness::Uniform(width),
     };
 }
 
@@ -171,6 +172,7 @@ pub(super) fn stroke_side_widths(thickness: &StrokeThickness) -> [f32; 4] {
             sides.bottom.unwrap_or(0.0),
             sides.left.unwrap_or(0.0),
         ],
+        StrokeThickness::Expression(_) => [0.0; 4],
     }
 }
 

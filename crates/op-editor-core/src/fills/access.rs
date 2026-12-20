@@ -86,7 +86,7 @@ pub(crate) fn node_stroke_mut(node: &mut PenNode) -> Option<&mut Option<PenStrok
 }
 
 /// Shared stroke accessor for reads.
-fn node_stroke(node: &PenNode) -> Option<&PenStroke> {
+pub(crate) fn node_stroke(node: &PenNode) -> Option<&PenStroke> {
     match node {
         PenNode::Frame(n) => n.container.stroke.as_ref(),
         PenNode::Group(n) => n.container.stroke.as_ref(),
@@ -258,19 +258,10 @@ pub fn first_solid_stroke_hex(node: &PenNode) -> Option<&str> {
 /// legacy scalar width input still reflects the visible maximum.
 /// `None` when the variant carries no stroke or the node has none set.
 pub fn node_stroke_width(node: &PenNode) -> Option<f64> {
-    use jian_ops_schema::style::StrokeThickness;
-    match &node_stroke(node)?.thickness {
-        StrokeThickness::Uniform(w) => Some(*w as f64),
-        StrokeThickness::PerSide(sides) => {
-            Some(sides.iter().copied().fold(0.0_f32, f32::max) as f64)
-        }
-        StrokeThickness::Sided(s) => Some(
-            [s.top, s.right, s.bottom, s.left]
-                .into_iter()
-                .flatten()
-                .fold(0.0_f32, f32::max) as f64,
-        ),
-    }
+    node_stroke(node)?
+        .thickness
+        .max_px()
+        .map(|width| width as f64)
 }
 
 /// Per-side stroke widths in `[top, right, bottom, left]` order.
@@ -285,6 +276,7 @@ pub fn node_stroke_side_widths(node: &PenNode) -> Option<[f32; 4]> {
             s.bottom.unwrap_or(0.0),
             s.left.unwrap_or(0.0),
         ]),
+        StrokeThickness::Expression(_) => None,
     }
 }
 

@@ -484,3 +484,175 @@ fn replace_refs_renames_and_freezes_font_size_and_radius_links() {
     assert_eq!(text.font_size_px(), Some(18.0));
     assert_eq!(text.line_height_value(), Some(1.8));
 }
+
+#[test]
+fn document_pass_resolves_and_roundtrips_stroke_and_shadow_refs() {
+    let doc = doc_from(
+        r##"{"version":"1.0.0",
+          "variables":{
+            "stroke-card":{"type":"number","value":3},
+            "shadow-x":{"type":"number","value":2},
+            "shadow-y":{"type":"number","value":5},
+            "shadow-blur":{"type":"number","value":9},
+            "shadow-spread":{"type":"number","value":1.5}
+          },
+          "children":[{"type":"rectangle","id":"r1","width":100,"height":60,
+            "stroke":{"thickness":"$stroke-card","fill":[{"type":"solid","color":"#000000"}]},
+            "effects":[{"type":"shadow","offsetX":"$shadow-x","offsetY":"$shadow-y",
+              "blur":"$shadow-blur","spread":"$shadow-spread","color":"#00000040"}]}]}"##,
+    );
+    let saved = serde_json::to_string(&doc).expect("serialize");
+    assert!(saved.contains(r#""thickness":"$stroke-card""#), "{saved}");
+    assert!(saved.contains(r#""offsetY":"$shadow-y""#), "{saved}");
+    assert!(saved.contains(r#""blur":"$shadow-blur""#), "{saved}");
+    assert!(document_has_tokens(&doc));
+    assert!(roots_have_tokens(&doc.children));
+
+    let resolved = resolve_document_for_canvas(&doc, &Theme::new());
+    let PenNode::Rectangle(rect) = &resolved.children[0] else {
+        panic!("rectangle survives");
+    };
+    assert_eq!(
+        rect.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::Uniform(3.0))
+    );
+    let Some(PenEffect::Shadow(shadow)) = rect.container.effects.as_ref().and_then(|e| e.first())
+    else {
+        panic!("shadow survives");
+    };
+    assert_eq!(shadow.offset_x, NumberOrExpression::Number(2.0));
+    assert_eq!(shadow.offset_y, NumberOrExpression::Number(5.0));
+    assert_eq!(shadow.blur, NumberOrExpression::Number(9.0));
+    assert_eq!(shadow.spread, NumberOrExpression::Number(1.5));
+    let out = serde_json::to_string(&resolved).expect("serialize resolved");
+    assert!(out.contains(r#""thickness":3.0"#), "{out}");
+    assert!(out.contains(r#""offsetY":5.0"#), "{out}");
+    assert!(out.contains(r#""blur":9.0"#), "{out}");
+    let original = serde_json::to_string(&doc).expect("serialize original");
+    assert!(original.contains("$stroke-card"), "{original}");
+    assert!(original.contains("$shadow-y"), "{original}");
+}
+
+#[test]
+fn unresolved_stroke_and_shadow_refs_fall_back_safely() {
+    let doc = doc_from(
+        r##"{"version":"1.0.0","children":[{"type":"rectangle","id":"r1",
+          "width":10,"height":10,"stroke":{"thickness":"$missing"},
+          "effects":[{"type":"shadow","offsetX":"$missing","offsetY":"$missing",
+            "blur":"$missing","spread":"$missing","color":"#00000040"}]}]}"##,
+    );
+    assert!(document_has_tokens(&doc));
+    let resolved = resolve_document_for_canvas(&doc, &Theme::new());
+    let PenNode::Rectangle(rect) = &resolved.children[0] else {
+        panic!("rectangle survives");
+    };
+    assert_eq!(
+        rect.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::Uniform(0.0)),
+        "unresolved stroke paints no width"
+    );
+    let Some(PenEffect::Shadow(shadow)) = rect.container.effects.as_ref().and_then(|e| e.first())
+    else {
+        panic!("shadow survives");
+    };
+    assert_eq!(shadow.offset_x_px(), 0.0);
+    assert_eq!(shadow.offset_y_px(), 0.0);
+    assert_eq!(shadow.blur_px(), 0.0);
+    assert_eq!(shadow.spread_px(), 0.0);
+}
+
+#[test]
+fn replace_refs_renames_and_freezes_stroke_and_shadow_links() {
+    let mut doc = doc_from(
+        r##"{"version":"1.0.0",
+          "variables":{
+            "stroke-card":{"type":"number","value":3},
+            "shadow-x":{"type":"number","value":2},
+            "shadow-y":{"type":"number","value":5},
+            "shadow-blur":{"type":"number","value":9},
+            "shadow-spread":{"type":"number","value":1.5}
+          },
+          "children":[{"type":"rectangle","id":"r1","width":10,"height":10,
+            "stroke":{"thickness":"$stroke-card"},
+            "effects":[{"type":"shadow","offsetX":"$shadow-x","offsetY":"$shadow-y",
+              "blur":"$shadow-blur","spread":"$shadow-spread","color":"#00000040"}]}]}"##,
+    );
+    let vars = doc.variables.clone();
+    for (old, new) in [
+        ("stroke-card", "stroke-lg"),
+        ("shadow-x", "shadow-x-lg"),
+        ("shadow-y", "shadow-y-lg"),
+        ("shadow-blur", "shadow-blur-lg"),
+        ("shadow-spread", "shadow-spread-lg"),
+    ] {
+        replace_variable_refs_in_tree(
+            &mut doc.children,
+            old,
+            Some(new),
+            vars.as_ref(),
+            &Theme::new(),
+        );
+    }
+    let PenNode::Rectangle(rect) = &doc.children[0] else {
+        panic!("rectangle survives");
+    };
+    assert_eq!(
+        rect.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::Expression("$stroke-lg".into()))
+    );
+    let Some(PenEffect::Shadow(shadow)) = rect.container.effects.as_ref().and_then(|e| e.first())
+    else {
+        panic!("shadow survives");
+    };
+    assert_eq!(
+        shadow.offset_x,
+        NumberOrExpression::Expression("$shadow-x-lg".into())
+    );
+    assert_eq!(
+        shadow.offset_y,
+        NumberOrExpression::Expression("$shadow-y-lg".into())
+    );
+    assert_eq!(
+        shadow.blur,
+        NumberOrExpression::Expression("$shadow-blur-lg".into())
+    );
+    assert_eq!(
+        shadow.spread,
+        NumberOrExpression::Expression("$shadow-spread-lg".into())
+    );
+
+    let mut renamed = vars.unwrap_or_default();
+    for (name, value) in [
+        ("stroke-lg", 4.0),
+        ("shadow-x-lg", 1.0),
+        ("shadow-y-lg", 7.0),
+        ("shadow-blur-lg", 12.0),
+        ("shadow-spread-lg", 2.0),
+    ] {
+        renamed.insert(name.to_string(), number_var(value));
+    }
+    for name in [
+        "stroke-lg",
+        "shadow-x-lg",
+        "shadow-y-lg",
+        "shadow-blur-lg",
+        "shadow-spread-lg",
+    ] {
+        replace_variable_refs_in_tree(&mut doc.children, name, None, Some(&renamed), &Theme::new());
+    }
+    let PenNode::Rectangle(rect) = &doc.children[0] else {
+        panic!("rectangle survives");
+    };
+    assert_eq!(
+        rect.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::Uniform(4.0))
+    );
+    let Some(PenEffect::Shadow(shadow)) = rect.container.effects.as_ref().and_then(|e| e.first())
+    else {
+        panic!("shadow survives");
+    };
+    assert_eq!(shadow.offset_x_px(), 1.0);
+    assert_eq!(shadow.offset_y_px(), 7.0);
+    assert_eq!(shadow.blur_px(), 12.0);
+    assert_eq!(shadow.spread_px(), 2.0);
+}

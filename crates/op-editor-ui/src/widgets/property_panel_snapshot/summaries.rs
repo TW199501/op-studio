@@ -275,10 +275,10 @@ impl EffectSummary {
             PenEffect::Shadow(s) => EffectSummary {
                 kind: EffectKind::Shadow,
                 visible: s.visible != Some(false),
-                offset_x: s.offset_x,
-                offset_y: s.offset_y,
-                blur: s.blur,
-                spread: s.spread,
+                offset_x: s.offset_x_px(),
+                offset_y: s.offset_y_px(),
+                blur: s.blur_px(),
+                spread: s.spread_px(),
                 color: color_from_hex(&s.color).unwrap_or(Color {
                     r: 0.0,
                     g: 0.0,

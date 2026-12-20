@@ -185,7 +185,7 @@ fn set_effect_param_writes_shadow_offset() {
     }));
     match find_node(s.active_children(), &id("n1")).unwrap() {
         PenNode::Rectangle(r) => match &r.container.effects.as_ref().unwrap()[0] {
-            jian_ops_schema::style::PenEffect::Shadow(sh) => assert_eq!(sh.offset_x, 12.0),
+            jian_ops_schema::style::PenEffect::Shadow(sh) => assert_eq!(sh.offset_x_px(), 12.0),
             other => panic!("expected shadow, got {other:?}"),
         },
         other => panic!("expected rect, got {other:?}"),

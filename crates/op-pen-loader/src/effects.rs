@@ -157,9 +157,9 @@ pub fn shadows_from_canonical(node: &PenNode) -> Vec<ShadowPayload> {
             // rather than fabricate a wrong one.
             PenEffect::Shadow(s) if s.visible != Some(false) => {
                 parse_css_color(&s.color).map(|color| ShadowPayload {
-                    offset_x: s.offset_x,
-                    offset_y: s.offset_y,
-                    blur: s.blur,
+                    offset_x: s.offset_x_px(),
+                    offset_y: s.offset_y_px(),
+                    blur: s.blur_px(),
                     color,
                     inner: s.inner.unwrap_or(false),
                 })

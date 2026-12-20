@@ -8,6 +8,7 @@ use crate::color::figma_color_to_hex;
 use crate::figma_types::{FigColor, FigMatrix};
 use crate::kiwi::FigValue;
 use jian_ops_schema::node::container::{AlignItems, JustifyContent, LayoutMode, Padding};
+use jian_ops_schema::node::NumberOrExpression;
 use jian_ops_schema::sizing::{SizingBehavior, SizingKeyword};
 use jian_ops_schema::style::{
     BlendMode, BlurBody, GradientStop, ImageFillBody, ImageFillMode, ImageOriginalSize,
@@ -371,10 +372,14 @@ fn map_single_effect(effect: &FigValue) -> Option<PenEffect> {
             Some(PenEffect::Shadow(ShadowBody {
                 inner: Some(ty == "INNER_SHADOW"),
                 visible: None,
-                offset_x: offset.and_then(|o| o.get_f64("x")).unwrap_or(0.0) as f32,
-                offset_y: offset.and_then(|o| o.get_f64("y")).unwrap_or(0.0) as f32,
-                blur: radius,
-                spread: effect.get_f64("spread").unwrap_or(0.0) as f32,
+                offset_x: NumberOrExpression::Number(
+                    offset.and_then(|o| o.get_f64("x")).unwrap_or(0.0),
+                ),
+                offset_y: NumberOrExpression::Number(
+                    offset.and_then(|o| o.get_f64("y")).unwrap_or(0.0),
+                ),
+                blur: NumberOrExpression::Number(radius as f64),
+                spread: NumberOrExpression::Number(effect.get_f64("spread").unwrap_or(0.0)),
                 color: effect
                     .get("color")
                     .and_then(FigColor::from_value)

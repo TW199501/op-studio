@@ -515,6 +515,7 @@ fn stroke_thickness_value(thickness: &StrokeThickness) -> Value {
             }
             Value::Object(map)
         }
+        StrokeThickness::Expression(e) => Value::String(e.clone()),
     }
 }
 

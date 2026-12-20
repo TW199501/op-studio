@@ -465,6 +465,9 @@ pub(crate) fn stroke_to_payload(s: Option<&PenStroke>) -> Option<StrokePayload> 
             ];
             (sides.iter().copied().fold(0.0_f32, f32::max), Some(sides))
         }
+        // The canvas resolver substitutes uniform refs before payload build;
+        // an unresolved ref draws no stroke.
+        StrokeThickness::Expression(_) => (0.0, None),
     };
     // No fabricated fallback here: an unresolvable stroke paint stays `None`
     // so downstream consumers can tell "the author wrote no paint" apart from

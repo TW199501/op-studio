@@ -297,6 +297,7 @@ pub(crate) fn node_stroke_css(node: &PenNode) -> Option<(String, f32)> {
         StrokeThickness::Uniform(w) => *w,
         StrokeThickness::PerSide(arr) => arr.first().copied().unwrap_or(0.0),
         StrokeThickness::Sided(s) => s.top.or(s.right).or(s.bottom).or(s.left).unwrap_or(0.0),
+        StrokeThickness::Expression(_) => 0.0,
     };
     let color = stroke
         .fill

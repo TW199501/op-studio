@@ -39,7 +39,7 @@ use jian_ops_schema::node::base::NumberOrExpression;
 use jian_ops_schema::node::container::Padding;
 use jian_ops_schema::node::text::{FontWeight, TextContent};
 use jian_ops_schema::node::PenNode;
-use jian_ops_schema::style::{PenEffect, PenFill};
+use jian_ops_schema::style::{PenEffect, PenFill, PenStroke, StrokeThickness};
 use jian_ops_schema::variable::{VariableDefinition, VariableScalar, VariableValue};
 use jian_ops_schema::PenDocument;
 
@@ -243,6 +243,24 @@ fn resolve_number_or_expression(
     false
 }
 
+/// Resolve a uniform stroke thickness `$variable` ref to a concrete width.
+/// An unresolvable ref paints no stroke (0 px) rather than failing the node.
+fn resolve_stroke_thickness(
+    thickness: &mut StrokeThickness,
+    vars: Option<&Vars>,
+    theme: &Theme,
+) -> bool {
+    let StrokeThickness::Expression(expr) = thickness else {
+        return false;
+    };
+    if !is_variable_ref(expr) {
+        return false;
+    }
+    let resolved = resolve_numeric_ref(expr, vars, theme).unwrap_or(0.0) as f32;
+    *thickness = StrokeThickness::Uniform(resolved);
+    true
+}
+
 /// A `$variable` corner radius → its number (issue #270). An unresolvable
 /// ref paints square rather than failing the whole node.
 fn resolve_corner_radius(
@@ -299,11 +317,10 @@ pub fn resolve_node_for_canvas(node: &mut PenNode, vars: Option<&Vars>, theme: &
         }
     }
 
-    // Stroke fill colours (thickness stays — the schema carries it
-    // as concrete numbers only; a `$ref` thickness cannot round-trip
-    // through `jian_ops_schema` today).
+    // Stroke thickness (`$variable` ref → uniform px) + fill colours.
     if let Some(stroke_slot) = node_stroke_mut(node) {
         if let Some(stroke) = stroke_slot.as_mut() {
+            changed |= resolve_stroke_thickness(&mut stroke.thickness, vars, theme);
             if let Some(fills) = stroke.fill.as_mut() {
                 for fill in fills {
                     changed |= resolve_fill(fill, vars, theme);
@@ -312,8 +329,7 @@ pub fn resolve_node_for_canvas(node: &mut PenNode, vars: Option<&Vars>, theme: &
         }
     }
 
-    // Effects — shadow colour (`offset/blur/spread` are concrete f32
-    // in the schema; numeric effect refs land with the schema bump).
+    // Effects — shadow geometry + colour.
     if let Some(effects) = node_effects_opt_mut(node) {
         for effect in effects {
             if let PenEffect::Shadow(body) = effect {
@@ -322,6 +338,10 @@ pub fn resolve_node_for_canvas(node: &mut PenNode, vars: Option<&Vars>, theme: &
                         .unwrap_or_else(|| "#000000".into());
                     changed = true;
                 }
+                changed |= resolve_number_or_expression(&mut body.offset_x, vars, theme, 0.0);
+                changed |= resolve_number_or_expression(&mut body.offset_y, vars, theme, 0.0);
+                changed |= resolve_number_or_expression(&mut body.blur, vars, theme, 0.0);
+                changed |= resolve_number_or_expression(&mut body.spread, vars, theme, 0.0);
             }
         }
     }
@@ -413,6 +433,15 @@ pub fn roots_have_tokens(nodes: &[PenNode]) -> bool {
     fn expr_has_token(value: &NumberOrExpression) -> bool {
         matches!(value, NumberOrExpression::Expression(e) if is_variable_ref(e))
     }
+    fn stroke_has_token(stroke: &PenStroke) -> bool {
+        matches!(
+            &stroke.thickness,
+            StrokeThickness::Expression(expr) if is_variable_ref(expr)
+        ) || stroke
+            .fill
+            .as_ref()
+            .is_some_and(|fills| fills.iter().any(fill_has_token))
+    }
     fn radius_has_token(radius: Option<&jian_ops_schema::node::CornerRadius>) -> bool {
         matches!(
             radius,
@@ -434,14 +463,17 @@ pub fn roots_have_tokens(nodes: &[PenNode]) -> bool {
                 return true;
             }
         }
-        if crate::fills::node_stroke_fills(node)
-            .is_some_and(|fills| fills.iter().any(fill_has_token))
-        {
+        if crate::fills::node_stroke(node).is_some_and(stroke_has_token) {
             return true;
         }
         for effect in crate::fills::node_effects(node) {
             if let PenEffect::Shadow(body) = effect {
-                if is_variable_ref(&body.color) {
+                if is_variable_ref(&body.color)
+                    || expr_has_token(&body.offset_x)
+                    || expr_has_token(&body.offset_y)
+                    || expr_has_token(&body.blur)
+                    || expr_has_token(&body.spread)
+                {
                     return true;
                 }
             }

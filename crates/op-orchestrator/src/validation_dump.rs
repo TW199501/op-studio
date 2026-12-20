@@ -437,6 +437,7 @@ fn stroke_thickness_value(thickness: &StrokeThickness) -> f32 {
         StrokeThickness::Uniform(v) => *v,
         StrokeThickness::PerSide(arr) => arr[0],
         StrokeThickness::Sided(_) => 0.0,
+        StrokeThickness::Expression(_) => 0.0,
     }
 }
 

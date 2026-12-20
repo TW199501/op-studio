@@ -143,6 +143,20 @@ fn replace_in_node(
     }
     if let Some(stroke) = node_stroke_mut(node) {
         if let Some(stroke) = stroke.as_mut() {
+            if let jian_ops_schema::style::StrokeThickness::Expression(expr) = &mut stroke.thickness
+            {
+                if expr == token {
+                    match new {
+                        Some(new) => *expr = format!("${new}"),
+                        None => {
+                            if let Some(n) = resolve_numeric_ref(token, vars, theme) {
+                                stroke.thickness =
+                                    jian_ops_schema::style::StrokeThickness::Uniform(n as f32);
+                            }
+                        }
+                    }
+                }
+            }
             if let Some(fills) = stroke.fill.as_mut() {
                 for fill in fills {
                     replace_in_fill(fill, token, new, vars, theme);
@@ -154,6 +168,10 @@ fn replace_in_node(
         for effect in effects {
             if let PenEffect::Shadow(body) = effect {
                 replace_color(&mut body.color, token, new, vars, theme);
+                replace_expr(&mut body.offset_x);
+                replace_expr(&mut body.offset_y);
+                replace_expr(&mut body.blur);
+                replace_expr(&mut body.spread);
             }
         }
     }

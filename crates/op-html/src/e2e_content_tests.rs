@@ -270,7 +270,7 @@ fn text_shadows_and_scroll_containers_survive() {
         )
     };
     assert_eq!(
-        (shadow.offset_x, shadow.offset_y, shadow.blur),
+        (shadow.offset_x_px(), shadow.offset_y_px(), shadow.blur_px()),
         (0.0, 2.0, 6.0)
     );
     assert_eq!(shadow.color, "#00000099");

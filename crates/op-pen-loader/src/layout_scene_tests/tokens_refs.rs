@@ -367,3 +367,111 @@ fn shader_fill_threads_into_scene_node() {
     let flat = n.fill.expect("fallback fill");
     assert!((flat.b - 0x99 as f32 / 255.0).abs() < 0.01);
 }
+
+#[test]
+fn loaded_document_stroke_and_shadow_tokens_reach_scene() {
+    let src = r##"{
+      "version":"1.0.0",
+      "variables":{
+        "stroke-card":{"type":"number","value":3},
+        "shadow-x":{"type":"number","value":2},
+        "shadow-y":{"type":"number","value":5},
+        "shadow-blur":{"type":"number","value":9},
+        "shadow-spread":{"type":"number","value":1.5}
+      },
+      "pages":[{"id":"p","name":"P","children":[
+        {"type":"rectangle","id":"card","x":20,"y":30,"width":120,"height":80,
+         "fill":[{"type":"solid","color":"#ffffff"}],
+         "stroke":{"thickness":"$stroke-card","align":"inside",
+           "fill":[{"type":"solid","color":"#111111"}]},
+         "effects":[{"type":"shadow","offsetX":"$shadow-x","offsetY":"$shadow-y",
+           "blur":"$shadow-blur","spread":"$shadow-spread","color":"#00000040"}]}
+      ]}],"children":[]
+    }"##;
+    let state = state_from(src);
+    let saved = serde_json::to_string(&state.doc).expect("serialize document");
+    assert!(saved.contains(r#""thickness":"$stroke-card""#), "{saved}");
+    assert!(saved.contains(r#""offsetY":"$shadow-y""#), "{saved}");
+    assert!(saved.contains(r#""blur":"$shadow-blur""#), "{saved}");
+
+    let assert_scene = |scene: &LayoutScene| {
+        let card = scene.pages[0].find("card").expect("rect node in scene");
+        let stroke = card.stroke.as_ref().expect("stroke reaches scene");
+        assert!(
+            (stroke.width - 3.0).abs() < 0.01,
+            "stroke width must resolve from the token, got {}",
+            stroke.width
+        );
+        assert!(stroke.sides.is_none(), "uniform ref stays uniform");
+        let shadow = card
+            .effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::DropShadow(shadow) => Some(shadow),
+                _ => None,
+            })
+            .expect("drop shadow reaches scene");
+        assert!(
+            (shadow.offset_x - 2.0).abs() < 0.01,
+            "x {}",
+            shadow.offset_x
+        );
+        assert!(
+            (shadow.offset_y - 5.0).abs() < 0.01,
+            "y {}",
+            shadow.offset_y
+        );
+        assert!((shadow.blur - 9.0).abs() < 0.01, "blur {}", shadow.blur);
+    };
+
+    let scene = editor_state_to_layout_scene(&state);
+    assert_scene(&scene);
+
+    // The active-page interactive path uses the same token detector.
+    let active = crate::editor_state_to_active_page_layout_scene(&state);
+    assert_scene(&active);
+
+    // Resolution never flattens the authored document's live links.
+    let still_saved = serde_json::to_string(&state.doc).expect("serialize document");
+    assert!(
+        still_saved.contains(r#""thickness":"$stroke-card""#),
+        "{still_saved}"
+    );
+    assert!(
+        still_saved.contains(r#""offsetY":"$shadow-y""#),
+        "{still_saved}"
+    );
+    assert!(
+        still_saved.contains(r#""blur":"$shadow-blur""#),
+        "{still_saved}"
+    );
+}
+
+#[test]
+fn unresolved_stroke_and_shadow_tokens_fall_back_to_zero_in_scene() {
+    let src = r##"{
+      "version":"1.0.0",
+      "pages":[{"id":"p","name":"P","children":[
+        {"type":"rectangle","id":"card","width":40,"height":20,
+         "stroke":{"thickness":"$missing-stroke"},
+         "effects":[{"type":"shadow","offsetX":"$missing-x","offsetY":"$missing-y",
+           "blur":"$missing-blur","spread":"$missing-spread","color":"#00000040"}]}
+      ]}],"children":[]
+    }"##;
+    let scene = editor_state_to_layout_scene(&state_from(src));
+    let card = scene.pages[0].find("card").expect("rect node in scene");
+    let stroke = card.stroke.as_ref().expect("stroke present");
+    assert_eq!(stroke.width, 0.0);
+    let shadow = card
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::DropShadow(shadow) => Some(shadow),
+            _ => None,
+        })
+        .expect("shadow present");
+    assert_eq!(
+        (shadow.offset_x, shadow.offset_y, shadow.blur),
+        (0.0, 0.0, 0.0)
+    );
+}

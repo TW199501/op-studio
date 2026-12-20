@@ -495,6 +495,7 @@ fn stroke_thickness_value(thickness: &StrokeThickness) -> StylePropValue {
             v.bottom.unwrap_or(0.0) as f64,
             v.left.unwrap_or(0.0) as f64,
         ]),
+        StrokeThickness::Expression(e) => StylePropValue::String(e.clone()),
     }
 }
 
@@ -575,6 +576,7 @@ fn thickness_from_value(value: &StylePropValue) -> Result<StrokeThickness, Style
         StylePropValue::NumberArray(v) if v.len() == 1 && v[0].is_finite() => {
             Ok(StrokeThickness::Uniform(v[0] as f32))
         }
+        StylePropValue::String(s) => Ok(StrokeThickness::Expression(s.clone())),
         _ => Err(StyleReplaceError::InvalidStrokeThickness),
     }
 }

@@ -399,8 +399,8 @@ fn drop_shadow_effect() {
     match &map_figma_effects(Some(&effects)).unwrap()[0] {
         PenEffect::Shadow(s) => {
             assert_eq!(s.inner, Some(false));
-            assert_eq!(s.offset_x, 2.0);
-            assert_eq!(s.blur, 8.0);
+            assert_eq!(s.offset_x_px(), 2.0);
+            assert_eq!(s.blur_px(), 8.0);
             assert_eq!(s.color, "#00000040");
         }
         _ => panic!("expected shadow"),

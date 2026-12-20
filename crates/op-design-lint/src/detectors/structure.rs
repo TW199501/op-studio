@@ -135,16 +135,17 @@ fn excessive_effects_reason(effects: &[PenEffect]) -> Option<String> {
     }
     for effect in effects {
         if let PenEffect::Shadow(shadow) = effect {
-            if shadow.blur > TYPICAL_BLUR_MAX {
+            if shadow.blur_px() > TYPICAL_BLUR_MAX {
                 return Some(format!(
                     "effect blur {} > {} (glow / halo, atypical for UI)",
-                    shadow.blur, TYPICAL_BLUR_MAX
+                    shadow.blur_px(),
+                    TYPICAL_BLUR_MAX
                 ));
             }
-            if shadow.spread > 0.0 {
+            if shadow.spread_px() > 0.0 {
                 return Some(format!(
                     "effect spread {} > 0 (bleeds outward, \"spiked\" appearance)",
-                    shadow.spread
+                    shadow.spread_px()
                 ));
             }
         }

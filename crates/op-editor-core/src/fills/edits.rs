@@ -174,10 +174,10 @@ pub fn push_drop_shadow(node: &mut PenNode) -> bool {
     effects.push(PenEffect::Shadow(ShadowBody {
         inner: None,
         visible: None,
-        offset_x: 0.0,
-        offset_y: 4.0,
-        blur: 8.0,
-        spread: 0.0,
+        offset_x: jian_ops_schema::node::NumberOrExpression::Number(0.0),
+        offset_y: jian_ops_schema::node::NumberOrExpression::Number(4.0),
+        blur: jian_ops_schema::node::NumberOrExpression::Number(8.0),
+        spread: jian_ops_schema::node::NumberOrExpression::Number(0.0),
         color: "#00000040".to_string(),
     }));
     true
