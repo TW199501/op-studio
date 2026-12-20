@@ -243,42 +243,127 @@ fn resolve_number_or_expression(
     false
 }
 
-/// Resolve a uniform stroke thickness `$variable` ref to a concrete width.
-/// An unresolvable ref paints no stroke (0 px) rather than failing the node.
+/// Resolve stroke thickness `$variable` refs — uniform, per-side arrays, and
+/// named-edge objects — to concrete widths. An unresolvable ref paints no
+/// stroke (0 px) on that edge/side rather than failing the node. Once every
+/// entry is numeric the value is normalized back to the legacy numeric variant.
 fn resolve_stroke_thickness(
     thickness: &mut StrokeThickness,
     vars: Option<&Vars>,
     theme: &Theme,
 ) -> bool {
-    let StrokeThickness::Expression(expr) = thickness else {
-        return false;
-    };
-    if !is_variable_ref(expr) {
-        return false;
+    use jian_ops_schema::style::SidedThickness;
+    match thickness {
+        StrokeThickness::Expression(expr) => {
+            if !is_variable_ref(expr) {
+                return false;
+            }
+            let resolved = resolve_numeric_ref(expr, vars, theme).unwrap_or(0.0) as f32;
+            *thickness = StrokeThickness::Uniform(resolved);
+            true
+        }
+        StrokeThickness::PerSideExpressions(entries) => {
+            let mut changed = false;
+            for entry in entries.iter_mut() {
+                if let NumberOrExpression::Expression(expr) = entry {
+                    if is_variable_ref(expr) {
+                        let resolved = resolve_numeric_ref(expr, vars, theme).unwrap_or(0.0);
+                        *entry = NumberOrExpression::Number(resolved);
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                let widths = entries
+                    .iter()
+                    .map(|entry| entry.as_number().map(|n| n as f32))
+                    .collect::<Option<Vec<f32>>>();
+                if let Some(widths) = widths {
+                    if let Ok(widths) = <[f32; 4]>::try_from(widths) {
+                        *thickness = StrokeThickness::PerSide(widths);
+                    }
+                }
+            }
+            changed
+        }
+        StrokeThickness::SidedExpressions(sides) => {
+            let mut changed = false;
+            for slot in [
+                &mut sides.top,
+                &mut sides.right,
+                &mut sides.bottom,
+                &mut sides.left,
+            ] {
+                if let Some(NumberOrExpression::Expression(expr)) = slot {
+                    if is_variable_ref(expr) {
+                        let resolved = resolve_numeric_ref(expr, vars, theme).unwrap_or(0.0);
+                        *slot = Some(NumberOrExpression::Number(resolved));
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                let widths = [&sides.top, &sides.right, &sides.bottom, &sides.left]
+                    .into_iter()
+                    .map(|entry| match entry {
+                        None => Some(None),
+                        Some(NumberOrExpression::Number(n)) => Some(Some(*n as f32)),
+                        Some(NumberOrExpression::Expression(_)) => None,
+                    })
+                    .collect::<Option<Vec<Option<f32>>>>();
+                if let Some(widths) = widths {
+                    *thickness = StrokeThickness::Sided(SidedThickness {
+                        top: widths[0],
+                        right: widths[1],
+                        bottom: widths[2],
+                        left: widths[3],
+                    });
+                }
+            }
+            changed
+        }
+        _ => false,
     }
-    let resolved = resolve_numeric_ref(expr, vars, theme).unwrap_or(0.0) as f32;
-    *thickness = StrokeThickness::Uniform(resolved);
-    true
 }
 
-/// A `$variable` corner radius → its number (issue #270). An unresolvable
-/// ref paints square rather than failing the whole node.
+fn resolve_radius_expression(expr: &str, vars: Option<&Vars>, theme: &Theme) -> f64 {
+    if is_variable_ref(expr) {
+        resolve_numeric_ref(expr, vars, theme).unwrap_or(0.0)
+    } else {
+        expr.trim().parse().unwrap_or(0.0)
+    }
+}
+
+/// A `$variable` uniform corner radius → its number (issue #270), or mixed
+/// per-corner `["$r-tl", "$r-tr", 16, 16]` entries → four numbers. An
+/// unresolvable ref paints that corner square rather than failing the node.
 fn resolve_corner_radius(
     radius: &mut Option<jian_ops_schema::node::CornerRadius>,
     vars: Option<&Vars>,
     theme: &Theme,
 ) -> bool {
     use jian_ops_schema::node::CornerRadius;
-    let Some(CornerRadius::Expression(expr)) = radius.as_ref() else {
-        return false;
-    };
-    let resolved = if is_variable_ref(expr) {
-        resolve_numeric_ref(expr, vars, theme).unwrap_or(0.0)
-    } else {
-        expr.trim().parse().unwrap_or(0.0)
-    };
-    *radius = Some(CornerRadius::Uniform(resolved));
-    true
+    match radius.as_mut() {
+        Some(CornerRadius::Expression(expr)) => {
+            let resolved = resolve_radius_expression(expr, vars, theme);
+            *radius = Some(CornerRadius::Uniform(resolved));
+            true
+        }
+        Some(CornerRadius::PerCornerExpressions(entries)) => {
+            let mut corners = [0.0; 4];
+            for (slot, entry) in corners.iter_mut().zip(entries.iter()) {
+                *slot = match entry {
+                    NumberOrExpression::Number(n) => *n,
+                    NumberOrExpression::Expression(expr) => {
+                        resolve_radius_expression(expr, vars, theme)
+                    }
+                };
+            }
+            *radius = Some(CornerRadius::PerCorner(corners));
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Resolve every `$variable` reference in `node` (and its subtree)
@@ -434,19 +519,31 @@ pub fn roots_have_tokens(nodes: &[PenNode]) -> bool {
         matches!(value, NumberOrExpression::Expression(e) if is_variable_ref(e))
     }
     fn stroke_has_token(stroke: &PenStroke) -> bool {
-        matches!(
-            &stroke.thickness,
-            StrokeThickness::Expression(expr) if is_variable_ref(expr)
-        ) || stroke
-            .fill
-            .as_ref()
-            .is_some_and(|fills| fills.iter().any(fill_has_token))
+        let thickness_has_token = match &stroke.thickness {
+            StrokeThickness::Expression(expr) => is_variable_ref(expr),
+            StrokeThickness::PerSideExpressions(entries) => entries.iter().any(expr_has_token),
+            StrokeThickness::SidedExpressions(sides) => {
+                [&sides.top, &sides.right, &sides.bottom, &sides.left]
+                    .into_iter()
+                    .flatten()
+                    .any(expr_has_token)
+            }
+            _ => false,
+        };
+        thickness_has_token
+            || stroke
+                .fill
+                .as_ref()
+                .is_some_and(|fills| fills.iter().any(fill_has_token))
     }
     fn radius_has_token(radius: Option<&jian_ops_schema::node::CornerRadius>) -> bool {
-        matches!(
-            radius,
-            Some(jian_ops_schema::node::CornerRadius::Expression(_))
-        )
+        match radius {
+            Some(jian_ops_schema::node::CornerRadius::Expression(_)) => true,
+            Some(jian_ops_schema::node::CornerRadius::PerCornerExpressions(entries)) => entries
+                .iter()
+                .any(|entry| matches!(entry, NumberOrExpression::Expression(_))),
+            _ => false,
+        }
     }
     fn container_has_token(container: &jian_ops_schema::node::container::ContainerProps) -> bool {
         radius_has_token(container.corner_radius.as_ref())

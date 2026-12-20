@@ -184,6 +184,10 @@ pub(crate) fn node_corner_radius(node: &PenNode) -> f64 {
     let uniform = |c: &Option<CornerRadius>| match c {
         Some(CornerRadius::Uniform(r)) => *r,
         Some(CornerRadius::PerCorner(arr)) => arr.first().copied().unwrap_or(0.0),
+        Some(CornerRadius::PerCornerExpressions(entries)) => entries
+            .first()
+            .and_then(|entry| entry.as_number())
+            .unwrap_or(0.0),
         Some(CornerRadius::Expression(_)) | None => 0.0,
     };
     match node {
@@ -296,7 +300,13 @@ pub(crate) fn node_stroke_css(node: &PenNode) -> Option<(String, f32)> {
     let width = match &stroke.thickness {
         StrokeThickness::Uniform(w) => *w,
         StrokeThickness::PerSide(arr) => arr.first().copied().unwrap_or(0.0),
+        StrokeThickness::PerSideExpressions(entries) => entries
+            .first()
+            .and_then(|entry| entry.as_number())
+            .map(|n| n as f32)
+            .unwrap_or(0.0),
         StrokeThickness::Sided(s) => s.top.or(s.right).or(s.bottom).or(s.left).unwrap_or(0.0),
+        StrokeThickness::SidedExpressions(_) => 0.0,
         StrokeThickness::Expression(_) => 0.0,
     };
     let color = stroke

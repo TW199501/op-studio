@@ -499,6 +499,18 @@ fn stroke_thickness_value(thickness: &StrokeThickness) -> Value {
         StrokeThickness::PerSide(v) => {
             Value::Array(v.iter().filter_map(|n| number_value(*n as f64)).collect())
         }
+        StrokeThickness::PerSideExpressions(v) => Value::Array(
+            v.iter()
+                .map(|entry| match entry {
+                    jian_ops_schema::node::base::NumberOrExpression::Number(n) => {
+                        number_value(*n).unwrap_or(Value::Null)
+                    }
+                    jian_ops_schema::node::base::NumberOrExpression::Expression(e) => {
+                        Value::String(e.clone())
+                    }
+                })
+                .collect(),
+        ),
         StrokeThickness::Sided(v) => {
             let mut map = serde_json::Map::new();
             if let Some(top) = v.top.and_then(|n| number_value(n as f64)) {
@@ -512,6 +524,27 @@ fn stroke_thickness_value(thickness: &StrokeThickness) -> Value {
             }
             if let Some(left) = v.left.and_then(|n| number_value(n as f64)) {
                 map.insert("left".into(), left);
+            }
+            Value::Object(map)
+        }
+        StrokeThickness::SidedExpressions(v) => {
+            let mut map = serde_json::Map::new();
+            for (name, entry) in [
+                ("top", &v.top),
+                ("right", &v.right),
+                ("bottom", &v.bottom),
+                ("left", &v.left),
+            ] {
+                let Some(entry) = entry else { continue };
+                let value = match entry {
+                    jian_ops_schema::node::base::NumberOrExpression::Number(n) => {
+                        number_value(*n).unwrap_or(Value::Null)
+                    }
+                    jian_ops_schema::node::base::NumberOrExpression::Expression(e) => {
+                        Value::String(e.clone())
+                    }
+                };
+                map.insert(name.into(), value);
             }
             Value::Object(map)
         }
@@ -537,6 +570,18 @@ fn corner_radius_value(radius: &CornerRadius) -> Value {
         CornerRadius::PerCorner(v) => {
             Value::Array(v.iter().filter_map(|n| number_value(*n)).collect())
         }
+        CornerRadius::PerCornerExpressions(v) => Value::Array(
+            v.iter()
+                .map(|entry| match entry {
+                    jian_ops_schema::node::base::NumberOrExpression::Number(n) => {
+                        number_value(*n).unwrap_or(Value::Null)
+                    }
+                    jian_ops_schema::node::base::NumberOrExpression::Expression(e) => {
+                        Value::String(e.clone())
+                    }
+                })
+                .collect(),
+        ),
         CornerRadius::Expression(e) => Value::String(e.clone()),
     }
 }

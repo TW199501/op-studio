@@ -62,7 +62,9 @@ pub(super) fn write_corner_radius_at(node: &mut PenNode, index: usize, radius: f
         Some(CornerRadius::Uniform(value)) => [*value; 4],
         Some(CornerRadius::PerCorner(values)) => *values,
         // Editing one corner of a `$variable` radius detaches it.
-        Some(CornerRadius::Expression(_)) | None => [0.0; 4],
+        Some(CornerRadius::PerCornerExpressions(_)) | Some(CornerRadius::Expression(_)) | None => {
+            [0.0; 4]
+        }
     };
     let Some(value) = values.get_mut(index) else {
         return false;
@@ -139,11 +141,29 @@ pub(super) fn set_stroke_width_preserving_sides(stroke: &mut PenStroke, width: f
         StrokeThickness::PerSide(sides) => {
             StrokeThickness::PerSide(sides.map(|side| if side > 0.0 { width } else { 0.0 }))
         }
+        StrokeThickness::PerSideExpressions(entries) => {
+            StrokeThickness::PerSide(std::array::from_fn(|index| match &entries[index] {
+                jian_ops_schema::node::base::NumberOrExpression::Number(n) => {
+                    if *n > 0.0 {
+                        width
+                    } else {
+                        0.0
+                    }
+                }
+                jian_ops_schema::node::base::NumberOrExpression::Expression(_) => width,
+            }))
+        }
         StrokeThickness::Sided(sides) => StrokeThickness::Sided(SidedThickness {
             top: scaled_side_width(sides.top, width),
             right: scaled_side_width(sides.right, width),
             bottom: scaled_side_width(sides.bottom, width),
             left: scaled_side_width(sides.left, width),
+        }),
+        StrokeThickness::SidedExpressions(sides) => StrokeThickness::Sided(SidedThickness {
+            top: scaled_expression_side_width(sides.top.as_ref(), width),
+            right: scaled_expression_side_width(sides.right.as_ref(), width),
+            bottom: scaled_expression_side_width(sides.bottom.as_ref(), width),
+            left: scaled_expression_side_width(sides.left.as_ref(), width),
         }),
         StrokeThickness::Expression(_) => StrokeThickness::Uniform(width),
     };
@@ -151,6 +171,22 @@ pub(super) fn set_stroke_width_preserving_sides(stroke: &mut PenStroke, width: f
 
 fn scaled_side_width(side: Option<f32>, width: f32) -> Option<f32> {
     side.map(|value| if value > 0.0 { width } else { 0.0 })
+}
+
+fn scaled_expression_side_width(
+    side: Option<&jian_ops_schema::node::base::NumberOrExpression>,
+    width: f32,
+) -> Option<f32> {
+    side.map(|entry| match entry {
+        jian_ops_schema::node::base::NumberOrExpression::Number(n) => {
+            if *n > 0.0 {
+                width
+            } else {
+                0.0
+            }
+        }
+        jian_ops_schema::node::base::NumberOrExpression::Expression(_) => width,
+    })
 }
 
 pub(super) fn stroke_side_index(side: StrokeSide) -> usize {
@@ -166,11 +202,36 @@ pub(super) fn stroke_side_widths(thickness: &StrokeThickness) -> [f32; 4] {
     match thickness {
         StrokeThickness::Uniform(width) => [*width; 4],
         StrokeThickness::PerSide(sides) => *sides,
+        StrokeThickness::PerSideExpressions(entries) => {
+            std::array::from_fn(|index| entries[index].as_number().map(|n| n as f32).unwrap_or(0.0))
+        }
         StrokeThickness::Sided(sides) => [
             sides.top.unwrap_or(0.0),
             sides.right.unwrap_or(0.0),
             sides.bottom.unwrap_or(0.0),
             sides.left.unwrap_or(0.0),
+        ],
+        StrokeThickness::SidedExpressions(sides) => [
+            sides
+                .top
+                .as_ref()
+                .and_then(|v| v.as_number())
+                .unwrap_or(0.0) as f32,
+            sides
+                .right
+                .as_ref()
+                .and_then(|v| v.as_number())
+                .unwrap_or(0.0) as f32,
+            sides
+                .bottom
+                .as_ref()
+                .and_then(|v| v.as_number())
+                .unwrap_or(0.0) as f32,
+            sides
+                .left
+                .as_ref()
+                .and_then(|v| v.as_number())
+                .unwrap_or(0.0) as f32,
         ],
         StrokeThickness::Expression(_) => [0.0; 4],
     }

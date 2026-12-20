@@ -298,10 +298,13 @@ fn text_vertical_align_keyword(value: &jian_ops_schema::node::TextAlignVertical)
 
 pub(super) fn image_to_payload(n: &ImageNode) -> NodePayload {
     let mut p = base_payload(&n.base, "rect");
-    if let Some(CornerRadius::Uniform(r)) = &n.corner_radius {
-        p.corner_radius = *r as f32;
-    } else if let Some(CornerRadius::PerCorner(corners)) = &n.corner_radius {
-        p.corner_radius = corners[0] as f32;
+    match &n.corner_radius {
+        Some(CornerRadius::Uniform(r)) => p.corner_radius = *r as f32,
+        Some(CornerRadius::PerCorner(corners)) => p.corner_radius = corners[0] as f32,
+        Some(CornerRadius::PerCornerExpressions(entries)) => {
+            p.corner_radius = entries[0].as_number().unwrap_or(0.0) as f32;
+        }
+        _ => {}
     }
     // Carry the image source so the canvas painter can decode +
     // draw the bitmap. `fill` stays at a neutral grey so the

@@ -368,6 +368,7 @@ fn convert_rectangle(
                 Some([*radius; 4])
             }
             Some(jian_ops_schema::node::container::CornerRadius::PerCorner(radii)) => Some(*radii),
+            Some(jian_ops_schema::node::container::CornerRadius::PerCornerExpressions(_)) => None,
             Some(jian_ops_schema::node::container::CornerRadius::Expression(_)) | None => None,
         };
         if let Some(path_d) =

@@ -505,3 +505,86 @@ fn shadow_spread_four_reaches_render_scene_drop_shadow() {
     assert_eq!(shadow.spread, 4.0);
     assert_eq!(shadow.blur, 16.0);
 }
+
+#[test]
+fn per_corner_radius_and_per_side_stroke_refs_resolve_into_scene_numbers() {
+    let src = r##"{
+      "version":"1.0.0",
+      "variables":{
+        "r-tl":{"type":"number","value":4},
+        "r-tr":{"type":"number","value":12},
+        "stroke-top":{"type":"number","value":1},
+        "stroke-bottom":{"type":"number","value":5},
+        "stroke-left":{"type":"number","value":2}
+      },
+      "pages":[{"id":"p","name":"P","children":[
+        {"type":"rectangle","id":"list","width":160,"height":80,
+         "cornerRadius":["$r-tl","$r-tr",16,16],
+         "stroke":{"thickness":["$stroke-top",3,"$stroke-bottom",4],
+           "fill":[{"type":"solid","color":"#111111"}]}},
+        {"type":"rectangle","id":"named","width":160,"height":80,
+         "cornerRadius":["$r-tl",0,0,0],
+         "stroke":{"thickness":{"top":"$stroke-top","right":3,
+           "bottom":"$stroke-bottom","left":"$stroke-left"},
+           "fill":[{"type":"solid","color":"#111111"}]}},
+        {"type":"rectangle","id":"missing","width":160,"height":80,
+         "cornerRadius":["$missing",8,16,"$gone"],
+         "stroke":{"thickness":["$missing",2,"$gone",4]}}
+      ]}],"children":[]
+    }"##;
+    let parsed = jian_ops_schema::load_str(src).expect("parse .op fixture");
+    let saved = serde_json::to_string(&parsed.value).expect("serialize document");
+    assert!(
+        saved.contains(r#""cornerRadius":["$r-tl","$r-tr",16.0,16.0]"#),
+        "{saved}"
+    );
+    assert!(
+        saved.contains(r#""thickness":["$stroke-top",3.0,"$stroke-bottom",4.0]"#),
+        "{saved}"
+    );
+
+    let assert_scene = |scene: &LayoutScene| {
+        let list = scene.pages[0].find("list").expect("list rect in scene");
+        assert_eq!(list.corner_radii, Some([4.0, 12.0, 16.0, 16.0]));
+        let list_stroke = list.stroke.expect("list stroke");
+        assert_eq!(list_stroke.sides, Some([1.0, 3.0, 5.0, 4.0]));
+        assert!((list_stroke.width - 5.0).abs() < 0.01);
+
+        let named = scene.pages[0].find("named").expect("named rect in scene");
+        assert_eq!(named.corner_radii, Some([4.0, 0.0, 0.0, 0.0]));
+        let named_stroke = named.stroke.expect("named stroke");
+        assert_eq!(named_stroke.sides, Some([1.0, 3.0, 5.0, 2.0]));
+        assert!((named_stroke.width - 5.0).abs() < 0.01);
+
+        let missing = scene.pages[0]
+            .find("missing")
+            .expect("missing rect in scene");
+        assert_eq!(missing.corner_radii, Some([0.0, 8.0, 16.0, 0.0]));
+        let missing_stroke = missing.stroke.expect("missing stroke");
+        assert_eq!(missing_stroke.sides, Some([0.0, 2.0, 0.0, 4.0]));
+        assert!((missing_stroke.width - 4.0).abs() < 0.01);
+    };
+
+    let state = state_from(src);
+    let scene = editor_state_to_layout_scene(&state);
+    assert_scene(&scene);
+    let active = crate::editor_state_to_active_page_layout_scene(&state);
+    assert_scene(&active);
+    let bare =
+        crate::pen_document_to_layout_scene(&parsed.value, &std::collections::BTreeMap::new(), 0);
+    assert_scene(&bare);
+
+    let still_saved = serde_json::to_string(&state.doc).expect("serialize document");
+    assert!(
+        still_saved.contains(r#""cornerRadius":["$r-tl","$r-tr",16.0,16.0]"#),
+        "{still_saved}"
+    );
+    assert!(
+        still_saved.contains(r#""top":"$stroke-top""#),
+        "{still_saved}"
+    );
+    assert!(
+        still_saved.contains(r#""thickness":["$stroke-top",3.0,"$stroke-bottom",4.0]"#),
+        "{still_saved}"
+    );
+}

@@ -235,6 +235,28 @@ pub fn has_stroke(node: &PenNode) -> bool {
         Some(s) => match &s.thickness {
             // A live `$variable` reference is a stroke, not a zero width.
             StrokeThickness::Expression(expr) => !expr.trim().is_empty(),
+            StrokeThickness::PerSideExpressions(entries) => {
+                entries.iter().any(|entry| {
+                    matches!(
+                        entry,
+                        jian_ops_schema::node::base::NumberOrExpression::Expression(expr)
+                            if !expr.trim().is_empty()
+                    )
+                }) || stroke_thickness_max(&s.thickness) > 0.0
+            }
+            StrokeThickness::SidedExpressions(sides) => {
+                [&sides.top, &sides.right, &sides.bottom, &sides.left]
+                    .into_iter()
+                    .flatten()
+                    .any(|entry| {
+                        matches!(
+                            entry,
+                            jian_ops_schema::node::base::NumberOrExpression::Expression(expr)
+                                if !expr.trim().is_empty()
+                        )
+                    })
+                    || stroke_thickness_max(&s.thickness) > 0.0
+            }
             thickness => stroke_thickness_max(thickness) > 0.0,
         },
         None => false,
@@ -526,6 +548,17 @@ fn corner_radius_json(radius: &CornerRadius) -> Value {
         CornerRadius::PerCorner(corners) => {
             Value::Array(corners.iter().map(|c| json_number(*c)).collect())
         }
+        CornerRadius::PerCornerExpressions(entries) => Value::Array(
+            entries
+                .iter()
+                .map(|entry| match entry {
+                    jian_ops_schema::node::base::NumberOrExpression::Number(n) => json_number(*n),
+                    jian_ops_schema::node::base::NumberOrExpression::Expression(e) => {
+                        Value::String(e.clone())
+                    }
+                })
+                .collect(),
+        ),
         CornerRadius::Expression(e) => Value::String(e.clone()),
     }
 }
@@ -548,7 +581,12 @@ pub fn corner_radius_numeric(node: &PenNode) -> f64 {
     match radius {
         Some(CornerRadius::Uniform(v)) => *v,
         // `PerCorner` is `typeof !== 'number'` in TS — counts as 0.
-        Some(CornerRadius::PerCorner(_) | CornerRadius::Expression(_)) | None => 0.0,
+        Some(
+            CornerRadius::PerCorner(_)
+            | CornerRadius::PerCornerExpressions(_)
+            | CornerRadius::Expression(_),
+        )
+        | None => 0.0,
     }
 }
 

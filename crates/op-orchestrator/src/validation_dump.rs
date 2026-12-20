@@ -436,7 +436,11 @@ fn stroke_thickness_value(thickness: &StrokeThickness) -> f32 {
     match thickness {
         StrokeThickness::Uniform(v) => *v,
         StrokeThickness::PerSide(arr) => arr[0],
+        StrokeThickness::PerSideExpressions(entries) => {
+            entries[0].as_number().map(|n| n as f32).unwrap_or(0.0)
+        }
         StrokeThickness::Sided(_) => 0.0,
+        StrokeThickness::SidedExpressions(_) => 0.0,
         StrokeThickness::Expression(_) => 0.0,
     }
 }
@@ -536,6 +540,19 @@ fn format_corner_radius(cr: &jian_ops_schema::node::container::CornerRadius) -> 
             format_f64(*c),
             format_f64(*d)
         ),
+        CornerRadius::PerCornerExpressions(entries) => {
+            let part = |entry: &jian_ops_schema::node::base::NumberOrExpression| match entry {
+                jian_ops_schema::node::base::NumberOrExpression::Number(n) => format_f64(*n),
+                jian_ops_schema::node::base::NumberOrExpression::Expression(e) => e.clone(),
+            };
+            format!(
+                "[{},{},{},{}]",
+                part(&entries[0]),
+                part(&entries[1]),
+                part(&entries[2]),
+                part(&entries[3])
+            )
+        }
         CornerRadius::Expression(e) => e.clone(),
     }
 }

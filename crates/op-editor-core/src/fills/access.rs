@@ -270,11 +270,20 @@ pub fn node_stroke_side_widths(node: &PenNode) -> Option<[f32; 4]> {
     match &node_stroke(node)?.thickness {
         StrokeThickness::Uniform(w) => Some([*w; 4]),
         StrokeThickness::PerSide(sides) => Some(*sides),
+        StrokeThickness::PerSideExpressions(entries) => Some(std::array::from_fn(|index| {
+            entries[index].as_number().map(|n| n as f32).unwrap_or(0.0)
+        })),
         StrokeThickness::Sided(s) => Some([
             s.top.unwrap_or(0.0),
             s.right.unwrap_or(0.0),
             s.bottom.unwrap_or(0.0),
             s.left.unwrap_or(0.0),
+        ]),
+        StrokeThickness::SidedExpressions(s) => Some([
+            s.top.as_ref().and_then(|v| v.as_number()).unwrap_or(0.0) as f32,
+            s.right.as_ref().and_then(|v| v.as_number()).unwrap_or(0.0) as f32,
+            s.bottom.as_ref().and_then(|v| v.as_number()).unwrap_or(0.0) as f32,
+            s.left.as_ref().and_then(|v| v.as_number()).unwrap_or(0.0) as f32,
         ]),
         StrokeThickness::Expression(_) => None,
     }

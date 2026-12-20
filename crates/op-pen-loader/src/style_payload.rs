@@ -104,6 +104,12 @@ pub(crate) fn apply_container_style(
     p.stroke = stroke_to_payload(stroke);
     p.corner_radii = match corner_radius {
         Some(CornerRadius::PerCorner(corners)) => Some(corners.map(|radius| radius as f32)),
+        Some(CornerRadius::PerCornerExpressions(entries)) => Some(std::array::from_fn(|index| {
+            entries[index]
+                .as_number()
+                .map(|radius| radius as f32)
+                .unwrap_or(0.0)
+        })),
         _ => None,
     };
     p.corner_radius = match corner_radius {
@@ -111,6 +117,11 @@ pub(crate) fn apply_container_style(
         Some(CornerRadius::PerCorner(corners)) => {
             corners.iter().copied().fold(0.0_f64, f64::max) as f32
         }
+        Some(CornerRadius::PerCornerExpressions(entries)) => entries
+            .iter()
+            .filter_map(|entry| entry.as_number())
+            .fold(0.0_f64, f64::max)
+            as f32,
         Some(CornerRadius::Expression(_)) | None => 0.0,
     };
 }
@@ -456,12 +467,46 @@ pub(crate) fn stroke_to_payload(s: Option<&PenStroke>) -> Option<StrokePayload> 
         StrokeThickness::PerSide(sides) => {
             (sides.iter().copied().fold(0.0_f32, f32::max), Some(*sides))
         }
+        StrokeThickness::PerSideExpressions(entries) => {
+            let sides = std::array::from_fn(|index| {
+                entries[index]
+                    .as_number()
+                    .map(|width| width as f32)
+                    .unwrap_or(0.0)
+            });
+            (sides.iter().copied().fold(0.0_f32, f32::max), Some(sides))
+        }
         StrokeThickness::Sided(sided) => {
             let sides = [
                 sided.top.unwrap_or(0.0),
                 sided.right.unwrap_or(0.0),
                 sided.bottom.unwrap_or(0.0),
                 sided.left.unwrap_or(0.0),
+            ];
+            (sides.iter().copied().fold(0.0_f32, f32::max), Some(sides))
+        }
+        StrokeThickness::SidedExpressions(sided) => {
+            let sides = [
+                sided
+                    .top
+                    .as_ref()
+                    .and_then(|v| v.as_number())
+                    .unwrap_or(0.0) as f32,
+                sided
+                    .right
+                    .as_ref()
+                    .and_then(|v| v.as_number())
+                    .unwrap_or(0.0) as f32,
+                sided
+                    .bottom
+                    .as_ref()
+                    .and_then(|v| v.as_number())
+                    .unwrap_or(0.0) as f32,
+                sided
+                    .left
+                    .as_ref()
+                    .and_then(|v| v.as_number())
+                    .unwrap_or(0.0) as f32,
             ];
             (sides.iter().copied().fold(0.0_f32, f32::max), Some(sides))
         }

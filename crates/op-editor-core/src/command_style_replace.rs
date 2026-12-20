@@ -489,11 +489,22 @@ fn stroke_thickness_value(thickness: &StrokeThickness) -> StylePropValue {
         StrokeThickness::PerSide(v) => {
             StylePropValue::NumberArray(v.iter().map(|n| *n as f64).collect())
         }
+        StrokeThickness::PerSideExpressions(v) => StylePropValue::NumberArray(
+            v.iter()
+                .map(|entry| entry.as_number().unwrap_or(0.0))
+                .collect(),
+        ),
         StrokeThickness::Sided(v) => StylePropValue::NumberArray(vec![
             v.top.unwrap_or(0.0) as f64,
             v.right.unwrap_or(0.0) as f64,
             v.bottom.unwrap_or(0.0) as f64,
             v.left.unwrap_or(0.0) as f64,
+        ]),
+        StrokeThickness::SidedExpressions(v) => StylePropValue::NumberArray(vec![
+            v.top.as_ref().and_then(|e| e.as_number()).unwrap_or(0.0),
+            v.right.as_ref().and_then(|e| e.as_number()).unwrap_or(0.0),
+            v.bottom.as_ref().and_then(|e| e.as_number()).unwrap_or(0.0),
+            v.left.as_ref().and_then(|e| e.as_number()).unwrap_or(0.0),
         ]),
         StrokeThickness::Expression(e) => StylePropValue::String(e.clone()),
     }
@@ -503,6 +514,11 @@ fn corner_radius_value(radius: &CornerRadius) -> StylePropValue {
     match radius {
         CornerRadius::Uniform(v) => StylePropValue::Number(*v),
         CornerRadius::PerCorner(v) => StylePropValue::NumberArray(v.to_vec()),
+        CornerRadius::PerCornerExpressions(v) => StylePropValue::NumberArray(
+            v.iter()
+                .map(|entry| entry.as_number().unwrap_or(0.0))
+                .collect(),
+        ),
         CornerRadius::Expression(e) => StylePropValue::String(e.clone()),
     }
 }

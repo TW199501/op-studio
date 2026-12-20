@@ -105,20 +105,54 @@ fn replace_in_node(
         }
     }
     // `$variable` corner radii (containers + images) and text font size —
-    // rename keeps the link, delete bakes in the current value.
+    // rename keeps the link, delete bakes in the current value. Mixed
+    // per-corner arrays rewrite entry by entry and collapse to the numeric
+    // `PerCorner` variant once no expression remains.
     let replace_radius = |radius: &mut Option<jian_ops_schema::node::CornerRadius>| {
         use jian_ops_schema::node::CornerRadius;
-        if let Some(CornerRadius::Expression(expr)) = radius.as_mut() {
-            if expr == token {
-                match new {
-                    Some(new) => *expr = format!("${new}"),
-                    None => {
-                        if let Some(n) = resolve_numeric_ref(token, vars, theme) {
-                            *radius = Some(CornerRadius::Uniform(n));
+        match radius.as_mut() {
+            Some(CornerRadius::Expression(expr)) => {
+                if expr == token {
+                    match new {
+                        Some(new) => *expr = format!("${new}"),
+                        None => {
+                            if let Some(n) = resolve_numeric_ref(token, vars, theme) {
+                                *radius = Some(CornerRadius::Uniform(n));
+                            }
                         }
                     }
                 }
             }
+            Some(CornerRadius::PerCornerExpressions(entries)) => {
+                let mut touched = false;
+                for entry in entries.iter_mut() {
+                    if let NumberOrExpression::Expression(expr) = entry {
+                        if expr == token {
+                            touched = true;
+                            match new {
+                                Some(new) => *expr = format!("${new}"),
+                                None => {
+                                    if let Some(n) = resolve_numeric_ref(token, vars, theme) {
+                                        *entry = NumberOrExpression::Number(n);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if touched {
+                    let corners = entries
+                        .iter()
+                        .map(|entry| entry.as_number())
+                        .collect::<Option<Vec<f64>>>();
+                    if let Some(corners) = corners {
+                        if let Ok(corners) = <[f64; 4]>::try_from(corners) {
+                            *radius = Some(CornerRadius::PerCorner(corners));
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     };
     if let Some(container) = node_container_mut(node) {
@@ -143,19 +177,85 @@ fn replace_in_node(
     }
     if let Some(stroke) = node_stroke_mut(node) {
         if let Some(stroke) = stroke.as_mut() {
-            if let jian_ops_schema::style::StrokeThickness::Expression(expr) = &mut stroke.thickness
-            {
-                if expr == token {
-                    match new {
-                        Some(new) => *expr = format!("${new}"),
-                        None => {
-                            if let Some(n) = resolve_numeric_ref(token, vars, theme) {
-                                stroke.thickness =
-                                    jian_ops_schema::style::StrokeThickness::Uniform(n as f32);
+            use jian_ops_schema::style::{SidedThickness, StrokeThickness};
+            let replace_thickness_entry = |entry: &mut NumberOrExpression| -> bool {
+                if let NumberOrExpression::Expression(expr) = entry {
+                    if expr == token {
+                        match new {
+                            Some(new) => *expr = format!("${new}"),
+                            None => {
+                                if let Some(n) = resolve_numeric_ref(token, vars, theme) {
+                                    *entry = NumberOrExpression::Number(n);
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                }
+                false
+            };
+            match &mut stroke.thickness {
+                StrokeThickness::Expression(expr) => {
+                    if expr == token {
+                        match new {
+                            Some(new) => *expr = format!("${new}"),
+                            None => {
+                                if let Some(n) = resolve_numeric_ref(token, vars, theme) {
+                                    stroke.thickness = StrokeThickness::Uniform(n as f32);
+                                }
                             }
                         }
                     }
                 }
+                StrokeThickness::PerSideExpressions(entries) => {
+                    let mut touched = false;
+                    for entry in entries.iter_mut() {
+                        touched |= replace_thickness_entry(entry);
+                    }
+                    if touched {
+                        let widths = entries
+                            .iter()
+                            .map(|entry| entry.as_number().map(|n| n as f32))
+                            .collect::<Option<Vec<f32>>>();
+                        if let Some(widths) = widths {
+                            if let Ok(widths) = <[f32; 4]>::try_from(widths) {
+                                stroke.thickness = StrokeThickness::PerSide(widths);
+                            }
+                        }
+                    }
+                }
+                StrokeThickness::SidedExpressions(sides) => {
+                    let mut touched = false;
+                    for slot in [
+                        &mut sides.top,
+                        &mut sides.right,
+                        &mut sides.bottom,
+                        &mut sides.left,
+                    ] {
+                        if let Some(entry) = slot {
+                            touched |= replace_thickness_entry(entry);
+                        }
+                    }
+                    if touched {
+                        let widths = [&sides.top, &sides.right, &sides.bottom, &sides.left]
+                            .into_iter()
+                            .map(|entry| match entry {
+                                None => Some(None),
+                                Some(NumberOrExpression::Number(n)) => Some(Some(*n as f32)),
+                                Some(NumberOrExpression::Expression(_)) => None,
+                            })
+                            .collect::<Option<Vec<Option<f32>>>>();
+                        if let Some(widths) = widths {
+                            stroke.thickness = StrokeThickness::Sided(SidedThickness {
+                                top: widths[0],
+                                right: widths[1],
+                                bottom: widths[2],
+                                left: widths[3],
+                            });
+                        }
+                    }
+                }
+                _ => {}
             }
             if let Some(fills) = stroke.fill.as_mut() {
                 for fill in fills {

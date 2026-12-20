@@ -656,3 +656,248 @@ fn replace_refs_renames_and_freezes_stroke_and_shadow_links() {
     assert_eq!(shadow.blur_px(), 12.0);
     assert_eq!(shadow.spread_px(), 2.0);
 }
+
+#[test]
+fn resolves_per_corner_radii_and_per_side_stroke_lists_from_op_json() {
+    use jian_ops_schema::node::container::CornerRadius;
+    use jian_ops_schema::style::SidedThickness;
+
+    let doc = doc_from(
+        r##"{"version":"1.0.0",
+          "variables":{
+            "r-tl":{"type":"number","value":4},
+            "r-tr":{"type":"number","value":12},
+            "stroke-top":{"type":"number","value":1},
+            "stroke-bottom":{"type":"number","value":5},
+            "stroke-left":{"type":"number","value":2}
+          },
+          "pages":[{"id":"p","name":"P","children":[
+            {"type":"rectangle","id":"list","width":160,"height":80,
+             "cornerRadius":["$r-tl","$r-tr",16,16],
+             "stroke":{"thickness":["$stroke-top",3,"$stroke-bottom",4],
+               "fill":[{"type":"solid","color":"#111111"}]}},
+            {"type":"rectangle","id":"named","width":160,"height":80,
+             "cornerRadius":["$r-tl",0,0,0],
+             "stroke":{"thickness":{"top":"$stroke-top","right":3,
+               "bottom":"$stroke-bottom","left":"$stroke-left"},
+               "fill":[{"type":"solid","color":"#111111"}]}}
+          ]}],"children":[]}"##,
+    );
+    let saved = serde_json::to_string(&doc).expect("serialize");
+    assert!(
+        saved.contains(r#""cornerRadius":["$r-tl","$r-tr",16.0,16.0]"#),
+        "{saved}"
+    );
+    assert!(
+        saved.contains(r#""thickness":["$stroke-top",3.0,"$stroke-bottom",4.0]"#),
+        "{saved}"
+    );
+    assert!(document_has_tokens(&doc));
+    let page_children = &doc.pages.as_ref().expect("pages")[0].children;
+    assert!(roots_have_tokens(page_children));
+
+    let resolved = resolve_document_for_canvas(&doc, &Theme::new());
+    let resolved_children = &resolved.pages.as_ref().expect("pages")[0].children;
+    let PenNode::Rectangle(list) = &resolved_children[0] else {
+        panic!("list rectangle survives");
+    };
+    assert_eq!(
+        list.container.corner_radius,
+        Some(CornerRadius::PerCorner([4.0, 12.0, 16.0, 16.0]))
+    );
+    assert_eq!(
+        list.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::PerSide([1.0, 3.0, 5.0, 4.0]))
+    );
+    let PenNode::Rectangle(named) = &resolved_children[1] else {
+        panic!("named rectangle survives");
+    };
+    assert_eq!(
+        named.container.corner_radius,
+        Some(CornerRadius::PerCorner([4.0, 0.0, 0.0, 0.0]))
+    );
+    assert_eq!(
+        named.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::Sided(SidedThickness {
+            top: Some(1.0),
+            right: Some(3.0),
+            bottom: Some(5.0),
+            left: Some(2.0),
+        }))
+    );
+
+    let out = serde_json::to_string(&resolved).expect("serialize resolved");
+    assert!(
+        out.contains(r#""cornerRadius":[4.0,12.0,16.0,16.0]"#),
+        "{out}"
+    );
+    assert!(out.contains(r#""thickness":[1.0,3.0,5.0,4.0]"#), "{out}");
+    assert!(
+        out.contains(r#""thickness":{"top":1.0,"right":3.0,"bottom":5.0,"left":2.0}"#),
+        "{out}"
+    );
+
+    // Resolution only mutates the canvas clone; the authored `.op` keeps
+    // every live reference so rename/delete/detector flows still see them.
+    let original = serde_json::to_string(&doc).expect("serialize original");
+    assert!(
+        original.contains(r#""cornerRadius":["$r-tl","$r-tr",16.0,16.0]"#),
+        "{original}"
+    );
+    assert!(
+        original.contains(r#""thickness":["$stroke-top",3.0,"$stroke-bottom",4.0]"#),
+        "{original}"
+    );
+    assert!(original.contains(r#""top":"$stroke-top""#), "{original}");
+}
+
+#[test]
+fn unresolved_per_corner_and_per_side_refs_fall_back_safely() {
+    use jian_ops_schema::node::container::CornerRadius;
+    use jian_ops_schema::style::SidedThickness;
+
+    let doc = doc_from(
+        r##"{"version":"1.0.0","children":[
+          {"type":"rectangle","id":"list","width":100,"height":60,
+           "cornerRadius":["$missing",8,16,"$gone"],
+           "stroke":{"thickness":["$missing",2,"$gone",4]}},
+          {"type":"rectangle","id":"named","width":100,"height":60,
+           "cornerRadius":[0,0,0,0],
+           "stroke":{"thickness":{"top":"$missing","right":2,"bottom":"$gone","left":4}}}
+        ]}"##,
+    );
+    assert!(document_has_tokens(&doc));
+    let resolved = resolve_document_for_canvas(&doc, &Theme::new());
+    let PenNode::Rectangle(list) = &resolved.children[0] else {
+        panic!("list rectangle survives");
+    };
+    assert_eq!(
+        list.container.corner_radius,
+        Some(CornerRadius::PerCorner([0.0, 8.0, 16.0, 0.0]))
+    );
+    assert_eq!(
+        list.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::PerSide([0.0, 2.0, 0.0, 4.0]))
+    );
+    let PenNode::Rectangle(named) = &resolved.children[1] else {
+        panic!("named rectangle survives");
+    };
+    assert_eq!(
+        named.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::Sided(SidedThickness {
+            top: Some(0.0),
+            right: Some(2.0),
+            bottom: Some(0.0),
+            left: Some(4.0),
+        }))
+    );
+    let original = serde_json::to_string(&doc).expect("serialize original");
+    assert!(original.contains(r#""$missing""#), "{original}");
+    assert!(original.contains(r#""$gone""#), "{original}");
+}
+
+#[test]
+fn replace_refs_renames_and_freezes_per_corner_and_per_side_links() {
+    use jian_ops_schema::node::container::CornerRadius;
+    use jian_ops_schema::style::SidedThickness;
+
+    let mut doc = doc_from(
+        r##"{"version":"1.0.0",
+          "variables":{
+            "r-tl":{"type":"number","value":4},
+            "r-tr":{"type":"number","value":12},
+            "stroke-top":{"type":"number","value":1},
+            "stroke-bottom":{"type":"number","value":5}
+          },
+          "children":[
+            {"type":"rectangle","id":"list","width":100,"height":60,
+             "cornerRadius":["$r-tl","$r-tr",16,16],
+             "stroke":{"thickness":["$stroke-top",3,"$stroke-bottom",4]}},
+            {"type":"rectangle","id":"named","width":100,"height":60,
+             "stroke":{"thickness":{"top":"$stroke-top","right":3,
+               "bottom":"$stroke-bottom","left":4}}}
+          ]}"##,
+    );
+    let vars = doc.variables.clone();
+    for (old, new) in [
+        ("r-tl", "r-tl-lg"),
+        ("r-tr", "r-tr-lg"),
+        ("stroke-top", "stroke-top-lg"),
+        ("stroke-bottom", "stroke-bottom-lg"),
+    ] {
+        replace_variable_refs_in_tree(
+            &mut doc.children,
+            old,
+            Some(new),
+            vars.as_ref(),
+            &Theme::new(),
+        );
+    }
+    let PenNode::Rectangle(list) = &doc.children[0] else {
+        panic!("list rectangle survives");
+    };
+    assert!(matches!(
+        &list.container.corner_radius,
+        Some(CornerRadius::PerCornerExpressions(entries))
+            if entries[0] == NumberOrExpression::Expression("$r-tl-lg".into())
+                && entries[1] == NumberOrExpression::Expression("$r-tr-lg".into())
+                && entries[2] == NumberOrExpression::Number(16.0)
+                && entries[3] == NumberOrExpression::Number(16.0)
+    ));
+    assert!(matches!(
+        list.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(StrokeThickness::PerSideExpressions(entries))
+            if entries[0] == NumberOrExpression::Expression("$stroke-top-lg".into())
+                && entries[1] == NumberOrExpression::Number(3.0)
+                && entries[2] == NumberOrExpression::Expression("$stroke-bottom-lg".into())
+                && entries[3] == NumberOrExpression::Number(4.0)
+    ));
+    let PenNode::Rectangle(named) = &doc.children[1] else {
+        panic!("named rectangle survives");
+    };
+    assert!(matches!(
+        named.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(StrokeThickness::SidedExpressions(sides))
+            if sides.top == Some(NumberOrExpression::Expression("$stroke-top-lg".into()))
+                && sides.right == Some(NumberOrExpression::Number(3.0))
+                && sides.bottom == Some(NumberOrExpression::Expression("$stroke-bottom-lg".into()))
+                && sides.left == Some(NumberOrExpression::Number(4.0))
+    ));
+
+    // Delete freezes the current numeric value into every array/object slot.
+    let mut renamed = vars.unwrap_or_default();
+    for (name, value) in [
+        ("r-tl-lg", 6.0),
+        ("r-tr-lg", 14.0),
+        ("stroke-top-lg", 2.0),
+        ("stroke-bottom-lg", 7.0),
+    ] {
+        renamed.insert(name.to_string(), number_var(value));
+    }
+    for name in ["r-tl-lg", "r-tr-lg", "stroke-top-lg", "stroke-bottom-lg"] {
+        replace_variable_refs_in_tree(&mut doc.children, name, None, Some(&renamed), &Theme::new());
+    }
+    let PenNode::Rectangle(list) = &doc.children[0] else {
+        panic!("list rectangle survives");
+    };
+    assert_eq!(
+        list.container.corner_radius,
+        Some(CornerRadius::PerCorner([6.0, 14.0, 16.0, 16.0]))
+    );
+    assert_eq!(
+        list.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::PerSide([2.0, 3.0, 7.0, 4.0]))
+    );
+    let PenNode::Rectangle(named) = &doc.children[1] else {
+        panic!("named rectangle survives");
+    };
+    assert_eq!(
+        named.container.stroke.as_ref().map(|s| &s.thickness),
+        Some(&StrokeThickness::Sided(SidedThickness {
+            top: Some(2.0),
+            right: Some(3.0),
+            bottom: Some(7.0),
+            left: Some(4.0),
+        }))
+    );
+}

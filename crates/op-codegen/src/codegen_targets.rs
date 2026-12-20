@@ -193,6 +193,10 @@ fn emitted_corner_radius(node: &PenNode) -> f64 {
     match &image.corner_radius {
         Some(CornerRadius::Uniform(radius)) => *radius,
         Some(CornerRadius::PerCorner(radii)) => radii.first().copied().unwrap_or(0.0),
+        Some(CornerRadius::PerCornerExpressions(entries)) => entries
+            .first()
+            .and_then(|entry| entry.as_number())
+            .unwrap_or(0.0),
         Some(CornerRadius::Expression(_)) | None => 0.0,
     }
 }
