@@ -68,6 +68,29 @@ fn loaded_document_spacing_token_gap_reaches_flex_solver() {
 }
 
 #[test]
+fn loaded_document_font_family_token_reaches_scene() {
+    let src = r##"{
+      "version":"1.0.0",
+      "variables":{"pc-font":{"type":"string","value":"Noto Sans SC"}},
+      "pages":[{"id":"p","name":"P","children":[
+        {"type":"text","id":"title","content":"Title","fontFamily":"$pc-font","fontSize":24}
+      ]}],"children":[]
+    }"##;
+    let state = state_from(src);
+    let saved = serde_json::to_string(&state.doc).expect("serialize document");
+    assert!(saved.contains(r#""fontFamily":"$pc-font""#), "{saved}");
+
+    let scene = editor_state_to_layout_scene(&state);
+    let title = scene.pages[0].find("title").expect("text node in scene");
+    assert_eq!(title.font_family, "Noto Sans SC");
+    let active = crate::editor_state_to_active_page_layout_scene(&state);
+    let active_title = active.pages[0].find("title").expect("text node in scene");
+    assert_eq!(active_title.font_family, "Noto Sans SC");
+    let still_saved = serde_json::to_string(&state.doc).expect("serialize document");
+    assert!(still_saved.contains("$pc-font"), "{still_saved}");
+}
+
+#[test]
 fn ref_instance_renders_component_subtree_at_instance_position() {
     // The P0 document-compat repro: a TS-authored .op with a reusable
     // component + a ref instance must render the instance's full

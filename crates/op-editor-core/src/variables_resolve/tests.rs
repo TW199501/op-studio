@@ -206,3 +206,95 @@ fn effective_theme_layers_active_over_axis_defaults() {
     assert_eq!(theme.get("Mode"), Some(&"Dark".to_string()));
     assert_eq!(theme.get("Density"), Some(&"Comfort".to_string()));
 }
+
+#[test]
+fn string_variable_font_family_resolves_for_canvas_and_keeps_links() {
+    let doc = doc_from(
+        r##"{"version":"1.0.0","variables":{"pc-font":{"type":"string","value":"Noto Sans SC"}},
+            "children":[
+              {"type":"text","id":"t","content":"hi","fontFamily":"$pc-font"},
+              {"type":"text","id":"u","content":"hi","fontFamily":"$missing-font"},
+              {"type":"text","id":"s","content":[{"text":"hello","fontFamily":"$pc-font"}]}
+            ]}"##,
+    );
+    let saved = serde_json::to_string(&doc).expect("serialize");
+    assert!(saved.contains(r#""fontFamily":"$pc-font""#), "{saved}");
+    assert!(document_has_tokens(&doc));
+    assert!(roots_have_tokens(&doc.children));
+
+    let resolved = resolve_document_for_canvas(&doc, &Theme::new());
+    let PenNode::Text(plain) = &resolved.children[0] else {
+        panic!("text survives");
+    };
+    assert_eq!(plain.font_family.as_deref(), Some("Noto Sans SC"));
+    let PenNode::Text(missing) = &resolved.children[1] else {
+        panic!("text survives");
+    };
+    assert_eq!(missing.font_family, None);
+    let PenNode::Text(styled) = &resolved.children[2] else {
+        panic!("text survives");
+    };
+    let TextContent::Styled(segments) = &styled.content else {
+        panic!("styled segments survive");
+    };
+    assert_eq!(segments[0].font_family.as_deref(), Some("Noto Sans SC"));
+    // The canvas clone is resolved; the authored document keeps its links.
+    assert!(serde_json::to_string(&doc)
+        .expect("serialize")
+        .contains("$pc-font"));
+}
+
+#[test]
+fn replace_refs_renames_and_freezes_font_family_links() {
+    let mut doc = doc_from(
+        r##"{"version":"1.0.0","variables":{"font-ui":{"type":"string","value":"Noto Sans SC"}},
+            "children":[{"type":"text","id":"t","content":"hi","fontFamily":"$font-ui"},
+              {"type":"text","id":"s","content":[{"text":"x","fontFamily":"$font-ui"}]}]}"##,
+    );
+    let vars = doc.variables.clone();
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "font-ui",
+        Some("font-sans"),
+        vars.as_ref(),
+        &Theme::new(),
+    );
+    let PenNode::Text(plain) = &doc.children[0] else {
+        panic!("text survives");
+    };
+    assert_eq!(plain.font_family.as_deref(), Some("$font-sans"));
+    let PenNode::Text(styled) = &doc.children[1] else {
+        panic!("text survives");
+    };
+    let TextContent::Styled(segments) = &styled.content else {
+        panic!("styled segments survive");
+    };
+    assert_eq!(segments[0].font_family.as_deref(), Some("$font-sans"));
+
+    let mut renamed = Vars::new();
+    renamed.insert(
+        "font-sans".to_string(),
+        VariableDefinition {
+            kind: VariableKind::String,
+            value: VariableValue::Scalar(VariableScalar::Str("Noto Sans SC".into())),
+        },
+    );
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "font-sans",
+        None,
+        Some(&renamed),
+        &Theme::new(),
+    );
+    let PenNode::Text(plain) = &doc.children[0] else {
+        panic!("text survives");
+    };
+    assert_eq!(plain.font_family.as_deref(), Some("Noto Sans SC"));
+    let PenNode::Text(styled) = &doc.children[1] else {
+        panic!("text survives");
+    };
+    let TextContent::Styled(segments) = &styled.content else {
+        panic!("styled segments survive");
+    };
+    assert_eq!(segments[0].font_family.as_deref(), Some("Noto Sans SC"));
+}

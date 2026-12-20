@@ -40,6 +40,28 @@ fn replace_color(
     }
 }
 
+/// Rewrite a `fontFamily` string slot: rename keeps the `$ref` link, delete
+/// writes the resolved family (or clears an unresolvable ref so paint falls
+/// back to the default family).
+fn replace_font_family(
+    slot: &mut Option<String>,
+    token: &str,
+    new: Option<&str>,
+    vars: Option<&Vars>,
+    theme: &Theme,
+) {
+    let Some(family) = slot.as_deref() else {
+        return;
+    };
+    if family.trim() != token {
+        return;
+    }
+    *slot = match new {
+        Some(new) => Some(format!("${new}")),
+        None => resolve_font_family_ref(token, vars, theme),
+    };
+}
+
 fn replace_in_node(
     node: &mut PenNode,
     token: &str,
@@ -123,12 +145,14 @@ fn replace_in_node(
             }
             TextContent::Styled(segments) => {
                 for segment in segments {
+                    replace_font_family(&mut segment.font_family, token, new, vars, theme);
                     if let Some(fill) = segment.fill.as_mut() {
                         replace_color(fill, token, new, vars, theme);
                     }
                 }
             }
         }
+        replace_font_family(&mut text.font_family, token, new, vars, theme);
     }
     if let Some(children) = node.children_mut() {
         for child in children {
