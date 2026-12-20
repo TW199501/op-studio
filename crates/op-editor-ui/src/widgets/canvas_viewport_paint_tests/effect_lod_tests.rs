@@ -105,6 +105,7 @@ fn fast_interaction_skips_every_effect_layer_at_any_zoom() {
             offset_x: 4.0,
             offset_y: 4.0,
             blur: 12.0,
+            spread: 0.0,
             color: Color::BLACK,
             inner: false,
         }),
@@ -169,6 +170,7 @@ fn subpixel_shadow_skips_the_shadow_draw() {
         offset_x: 2.0,
         offset_y: 2.0,
         blur: 4.0,
+        spread: 0.0,
         color: Color::BLACK,
         inner: false,
     })]);
@@ -184,6 +186,7 @@ fn visible_offset_keeps_the_shadow_even_with_tiny_blur() {
         offset_x: 40.0,
         offset_y: 0.0,
         blur: 0.0,
+        spread: 0.0,
         color: Color::BLACK,
         inner: false,
     })]);

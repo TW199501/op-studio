@@ -15,9 +15,9 @@ use crate::{Point2D, Rect};
 /// Paint every `Effect::DropShadow` on `node` as a blurred shape
 /// behind its fill. The shadow corner radius matches the node
 /// kind — `corner_radius` for Frame / Rect, min-half for an
-/// ellipse silhouette. Offset + blur scale by `zoom` so the
+/// ellipse silhouette. Offset, blur and spread scale by `zoom` so the
 /// shadow tracks the node across viewport zoom. A shadow whose
-/// blur AND offset are both sub-pixel on screen skips entirely.
+/// blur, offset AND spread are all sub-pixel on screen skips entirely.
 pub(super) fn paint_drop_shadows(
     cx: &mut PaintCx<'_>,
     node: &SceneNode,
@@ -39,19 +39,38 @@ pub(super) fn paint_drop_shadows(
         if s.inner {
             continue;
         }
-        let footprint = s.blur.max(s.offset_x.abs()).max(s.offset_y.abs());
+        let spread = s.spread * zoom;
+        let footprint = s
+            .blur
+            .max(s.offset_x.abs())
+            .max(s.offset_y.abs())
+            .max(s.spread.abs());
         if footprint * zoom * dpi_scale < MIN_VISIBLE_EFFECT_DEVICE_PX {
+            continue;
+        }
+        // CSS outer-shadow spread: expand the shadow silhouette around its
+        // centre before offsetting it. Blur stays unchanged. A rounded
+        // silhouette grows/shrinks its radius with the spread (clamped at
+        // zero); a square silhouette stays square.
+        let width = world_rect.size.x + spread * 2.0;
+        let height = world_rect.size.y + spread * 2.0;
+        if !spread.is_finite() || width <= 0.0 || height <= 0.0 {
             continue;
         }
         let shadow_rect = Rect {
             origin: Point2D::new(
-                world_rect.origin.x + s.offset_x * zoom,
-                world_rect.origin.y + s.offset_y * zoom,
+                world_rect.origin.x + s.offset_x * zoom - spread,
+                world_rect.origin.y + s.offset_y * zoom - spread,
             ),
-            size: world_rect.size,
+            size: Point2D::new(width, height),
+        };
+        let shadow_radius = if radius <= 0.0 {
+            0.0
+        } else {
+            (radius + spread).max(0.0).min(width.min(height) * 0.5)
         };
         cx.backend
-            .fill_drop_shadow(shadow_rect, radius, s.blur * zoom, s.color);
+            .fill_drop_shadow(shadow_rect, shadow_radius, s.blur * zoom, s.color);
     }
 }
 

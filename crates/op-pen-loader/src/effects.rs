@@ -13,6 +13,10 @@ pub struct ShadowPayload {
     pub offset_x: f32,
     pub offset_y: f32,
     pub blur: f32,
+    /// `spread` was added after payloads for the first shadow format;
+    /// older saved payloads deserialize as `0.0` (no dilation).
+    #[serde(default)]
+    pub spread: f32,
     pub color: [f32; 4],
     /// `true` = inset (inner) shadow. `#[serde(default)]` keeps older
     /// payloads (saved before inner shadows were carried) loading as
@@ -31,6 +35,7 @@ pub fn effects_to_payload(effects: &[Effect]) -> Vec<ShadowPayload> {
                 offset_x: s.offset_x,
                 offset_y: s.offset_y,
                 blur: s.blur,
+                spread: s.spread,
                 color: [s.color.r, s.color.g, s.color.b, s.color.a],
                 inner: s.inner,
             }),
@@ -100,6 +105,7 @@ fn shadow_payload_to_effect(s: &ShadowPayload) -> Effect {
         offset_x: s.offset_x,
         offset_y: s.offset_y,
         blur: s.blur,
+        spread: s.spread,
         color: op_editor_core::render_backend::Color {
             r: s.color[0],
             g: s.color[1],
@@ -160,6 +166,7 @@ pub fn shadows_from_canonical(node: &PenNode) -> Vec<ShadowPayload> {
                     offset_x: s.offset_x_px(),
                     offset_y: s.offset_y_px(),
                     blur: s.blur_px(),
+                    spread: s.spread_px(),
                     color,
                     inner: s.inner.unwrap_or(false),
                 })
@@ -236,6 +243,7 @@ mod tests {
                 offset_x: 4.0,
                 offset_y: 6.0,
                 blur: 12.0,
+                spread: 2.5,
                 color: Color {
                     r: 0.0,
                     g: 0.0,
@@ -248,6 +256,7 @@ mod tests {
                 offset_x: -2.0,
                 offset_y: 0.0,
                 blur: 3.0,
+                spread: -1.5,
                 color: Color {
                     r: 1.0,
                     g: 0.0,
@@ -344,6 +353,7 @@ mod tests {
                 offset_x: 1.0,
                 offset_y: 2.0,
                 blur: 3.0,
+                spread: 0.0,
                 color: Color {
                     r: 0.0,
                     g: 0.0,
@@ -356,5 +366,28 @@ mod tests {
         ];
         // Shadow survives; blur is carried elsewhere (layer_blur).
         assert_eq!(effects_to_payload(&effects).len(), 1);
+    }
+
+    #[test]
+    fn canonical_shadow_spread_reaches_scene_drop_shadow() {
+        let node: PenNode = serde_json::from_str(
+            r##"{"type":"rectangle","id":"r1","width":120,"height":80,"effects":[
+                {"type":"shadow","offsetX":0,"offsetY":6,"blur":18,
+                 "spread":4,"color":"#00000040"}
+            ]}"##,
+        )
+        .expect("shadow with spread parses");
+        let payload = shadows_from_canonical(&node);
+        assert_eq!(payload.len(), 1);
+        assert_eq!(payload[0].spread, 4.0);
+        let effects = effects_from_payload(payload);
+        match &effects[0] {
+            Effect::DropShadow(shadow) => {
+                assert_eq!(shadow.spread, 4.0);
+                assert_eq!(shadow.offset_y, 6.0);
+                assert_eq!(shadow.blur, 18.0);
+            }
+            other => panic!("expected drop shadow, got {other:?}"),
+        }
     }
 }

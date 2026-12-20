@@ -787,3 +787,109 @@ fn export_paints_styled_text_runs_with_decorations() {
     );
     let _ = std::fs::remove_file(&tmp);
 }
+
+#[test]
+fn raster_drop_shadow_spread_changes_only_shadow_region() {
+    use op_editor_ui::layout_scene::{DropShadow, Effect};
+
+    fn scene_with_shadow_spread(spread: f32) -> LayoutScene {
+        let mut card = filled_rect(
+            "card",
+            50.0,
+            50.0,
+            100.0,
+            80.0,
+            Color {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
+        );
+        card.corner_radius = 12.0;
+        card.effects = vec![Effect::DropShadow(DropShadow {
+            offset_x: 0.0,
+            offset_y: 0.0,
+            blur: 12.0,
+            spread,
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.8,
+            },
+            inner: false,
+        })];
+        let mut canvas = SceneNode::leaf("canvas", NodeKind::Frame);
+        canvas.bounds = Rect::xywh(0.0, 0.0, 200.0, 180.0);
+        // A transparent own fill makes the surface size cover the frame, so
+        // the dilated shadow has room to paint outside the card silhouette.
+        canvas.fill = Some(Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        });
+        canvas.children = vec![card];
+        scene_with(vec![canvas])
+    }
+
+    let base = render_page_raster_bytes(
+        &scene_with_shadow_spread(0.0).pages[0],
+        RasterFormat::Png,
+        1.0,
+    )
+    .expect("render spread 0");
+    let dilated = render_page_raster_bytes(
+        &scene_with_shadow_spread(8.0).pages[0],
+        RasterFormat::Png,
+        1.0,
+    )
+    .expect("render spread 8");
+    let base = decode_rgba(&base);
+    let dilated = decode_rgba(&dilated);
+    assert_eq!((base.0, base.1), (dilated.0, dilated.1));
+    let (w, h, base_px) = &base;
+    let (_, _, dilated_px) = &dilated;
+    let mut changed = 0usize;
+    let mut changed_inside_card = 0usize;
+    let mut changed_outside_shadow_band = 0usize;
+    for y in 0..*h {
+        for x in 0..*w {
+            let i = (y as usize * *w as usize + x as usize) * 4;
+            if base_px[i..i + 4] != dilated_px[i..i + 4] {
+                changed += 1;
+                // Interior of the 100x80 rounded rect (r=12) at (50,50):
+                // signed-distance test, pulled in 1px to ignore the
+                // anti-aliased silhouette edge where the shadow can peek
+                // through the rounded corners.
+                let px = x as f32 + 0.5;
+                let py = y as f32 + 0.5;
+                let dx = ((px - 100.0).abs() - (50.0 - 12.0)).max(0.0);
+                let dy = ((py - 90.0).abs() - (40.0 - 12.0)).max(0.0);
+                let inside_card = dx * dx + dy * dy <= 11.0 * 11.0;
+                if inside_card {
+                    changed_inside_card += 1;
+                }
+                // Dilated silhouette spans [42,158]x[42,138]; blur is 12
+                // (sigma 6), so the paint tail stays well inside this band.
+                let in_band = (20..180).contains(&x) && (20..160).contains(&y);
+                if !in_band {
+                    changed_outside_shadow_band += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        changed > 0,
+        "spread 0→8 must change pixels around the card shadow"
+    );
+    assert_eq!(
+        changed_inside_card, 0,
+        "opaque rounded card fill must still cover its own interior"
+    );
+    assert_eq!(
+        changed_outside_shadow_band, 0,
+        "changed pixels must stay in the shadow region"
+    );
+}

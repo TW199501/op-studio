@@ -66,7 +66,7 @@ fn raster_rect(node: &SceneNode) -> Option<Rect> {
     for effect in &node.effects {
         pad = pad.max(match effect {
             Effect::DropShadow(s) if !s.inner => {
-                s.blur.max(0.0) + s.offset_x.abs().max(s.offset_y.abs())
+                s.blur.max(0.0) + s.spread.max(0.0) + s.offset_x.abs().max(s.offset_y.abs())
             }
             Effect::DropShadow(_) => 0.0,
             Effect::Blur(b) => b.radius.max(0.0),

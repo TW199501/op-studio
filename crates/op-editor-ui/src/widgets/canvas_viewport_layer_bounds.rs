@@ -131,10 +131,14 @@ fn subtree_visual_bounds(
                 if !shadow.offset_x.is_finite()
                     || !shadow.offset_y.is_finite()
                     || !shadow.blur.is_finite()
+                    || !shadow.spread.is_finite()
                 {
                     return Err(());
                 }
                 let mut shadow_bounds = translate_rect(own, shadow.offset_x, shadow.offset_y)?;
+                if shadow.spread > 0.0 {
+                    shadow_bounds = outset_rect(shadow_bounds, shadow.spread)?;
+                }
                 if shadow.blur > 0.0 {
                     shadow_bounds =
                         outset_rect(shadow_bounds, shadow.blur * FILTER_OUTSET_PER_RADIUS)?;
@@ -502,6 +506,7 @@ mod tests {
                 offset_x: 10.0,
                 offset_y: -5.0,
                 blur: 8.0,
+                spread: 0.0,
                 color: Color::BLACK,
                 inner: false,
             }),
@@ -527,6 +532,7 @@ mod tests {
             offset_x: 20.0,
             offset_y: 0.0,
             blur: 0.0,
+            spread: 0.0,
             color: Color::BLACK,
             inner: false,
         })];

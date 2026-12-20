@@ -422,6 +422,11 @@ fn loaded_document_stroke_and_shadow_tokens_reach_scene() {
             shadow.offset_y
         );
         assert!((shadow.blur - 9.0).abs() < 0.01, "blur {}", shadow.blur);
+        assert!(
+            (shadow.spread - 1.5).abs() < 0.01,
+            "spread {}",
+            shadow.spread
+        );
     };
 
     let scene = editor_state_to_layout_scene(&state);
@@ -471,7 +476,32 @@ fn unresolved_stroke_and_shadow_tokens_fall_back_to_zero_in_scene() {
         })
         .expect("shadow present");
     assert_eq!(
-        (shadow.offset_x, shadow.offset_y, shadow.blur),
-        (0.0, 0.0, 0.0)
+        (shadow.offset_x, shadow.offset_y, shadow.blur, shadow.spread),
+        (0.0, 0.0, 0.0, 0.0)
     );
+}
+
+#[test]
+fn shadow_spread_four_reaches_render_scene_drop_shadow() {
+    let src = r##"{
+      "version":"1.0.0",
+      "pages":[{"id":"p","name":"P","children":[
+        {"type":"rectangle","id":"card","x":10,"y":10,"width":100,"height":60,
+         "fill":[{"type":"solid","color":"#ffffff"}],
+         "effects":[{"type":"shadow","offsetX":0,"offsetY":4,"blur":16,
+           "spread":4,"color":"#00000040"}]}
+      ]}],"children":[]
+    }"##;
+    let scene = editor_state_to_layout_scene(&state_from(src));
+    let card = scene.pages[0].find("card").expect("card in scene");
+    let shadow = card
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::DropShadow(shadow) => Some(shadow),
+            _ => None,
+        })
+        .expect("drop shadow reaches scene");
+    assert_eq!(shadow.spread, 4.0);
+    assert_eq!(shadow.blur, 16.0);
 }
