@@ -349,7 +349,7 @@ fn plan_family_repairs(
         let font_sizes: Vec<Option<f64>> = family
             .iter()
             .map(|member| match member.text_nodes.get(position) {
-                Some(PenNode::Text(text)) => text.font_size,
+                Some(PenNode::Text(text)) => text.font_size_px(),
                 _ => None,
             })
             .collect();

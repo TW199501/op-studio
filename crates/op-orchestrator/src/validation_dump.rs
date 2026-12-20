@@ -152,13 +152,13 @@ fn walk_dump(node: &PenNode, depth: usize, lines: &mut Vec<String>) {
 
     // text-specific fields
     if let PenNode::Text(t) = node {
-        if let Some(fs) = t.font_size {
+        if let Some(fs) = t.font_size_px() {
             props.push(format!("fontSize={fs}"));
         }
         if let Some(fw) = &t.font_weight {
             props.push(format!("fontWeight={}", format_font_weight(fw)));
         }
-        if let Some(lh) = t.line_height {
+        if let Some(lh) = t.line_height_value() {
             props.push(format!("lineHeight={lh}"));
         }
         if let Some(tg) = &t.text_growth {
@@ -535,6 +535,7 @@ fn format_corner_radius(cr: &jian_ops_schema::node::container::CornerRadius) -> 
             format_f64(*c),
             format_f64(*d)
         ),
+        CornerRadius::Expression(e) => e.clone(),
     }
 }
 

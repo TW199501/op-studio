@@ -331,7 +331,7 @@ fn set_node_layout_prop_writes_text_specific_fields() {
             assert_eq!(t.text_align, Some(TextAlign::Justify));
             assert_eq!(t.text_align_vertical, Some(TextAlignVertical::Middle));
             assert_eq!(t.text_growth, Some(TextGrowth::FixedWidthHeight));
-            assert_eq!(t.line_height, Some(1.4));
+            assert_eq!(t.line_height_value(), Some(1.4));
             assert_eq!(t.letter_spacing, Some(2.0));
         }
         other => panic!("expected text, got {other:?}"),

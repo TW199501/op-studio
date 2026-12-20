@@ -476,7 +476,7 @@ mod tests {
             panic!("pseudo frame should contain its text")
         };
         assert_eq!(text.letter_spacing, Some(8.0));
-        assert_eq!(text.line_height, Some(3.0));
+        assert_eq!(text.line_height_value(), Some(3.0));
     }
 
     #[test]

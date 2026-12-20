@@ -493,7 +493,7 @@ fn set_text_letter_spacing(node: &mut PenNode, v: f64) -> bool {
 fn set_text_line_height(node: &mut PenNode, v: f64) -> bool {
     match node {
         PenNode::Text(t) => {
-            t.line_height = Some(v);
+            t.line_height = Some(v.into());
             true
         }
         _ => false,

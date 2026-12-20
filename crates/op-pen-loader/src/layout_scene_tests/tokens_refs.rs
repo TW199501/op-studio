@@ -91,6 +91,59 @@ fn loaded_document_font_family_token_reaches_scene() {
 }
 
 #[test]
+fn loaded_document_font_size_and_radius_tokens_reach_scene() {
+    let src = r##"{
+      "version":"1.0.0",
+      "variables":{
+        "font-body":{"type":"number","value":24},
+        "line-body":{"type":"number","value":1.75},
+        "radius-md":{"type":"number","value":12}
+      },
+      "pages":[{"id":"p","name":"P","children":[
+        {"type":"frame","id":"card","width":200,"height":120,"cornerRadius":"$radius-md",
+         "children":[
+           {"type":"text","id":"title","content":"Title","fontSize":"$font-body",
+            "lineHeight":"$line-body"}
+         ]}
+      ]}],"children":[]
+    }"##;
+    let state = state_from(src);
+    let saved = serde_json::to_string(&state.doc).expect("serialize document");
+    assert!(saved.contains(r#""fontSize":"$font-body""#), "{saved}");
+    assert!(saved.contains(r#""lineHeight":"$line-body""#), "{saved}");
+    assert!(saved.contains(r#""cornerRadius":"$radius-md""#), "{saved}");
+
+    let scene = editor_state_to_layout_scene(&state);
+    let card = &scene.pages[0].children[0];
+    assert!(
+        (card.corner_radius - 12.0).abs() < 0.01,
+        "radius {}",
+        card.corner_radius
+    );
+    let title = card.find("title").expect("text node in scene");
+    assert_eq!(title.font_size, 24.0);
+    assert_eq!(title.line_height, 1.75);
+
+    // The active-page interactive path uses the same token detector and
+    // resolves the refs without flattening the authored document.
+    let active = crate::editor_state_to_active_page_layout_scene(&state);
+    let active_card = &active.pages[0].children[0];
+    assert!((active_card.corner_radius - 12.0).abs() < 0.01);
+    assert_eq!(
+        active_card.find("title").expect("text node").font_size,
+        24.0
+    );
+    assert_eq!(
+        active_card.find("title").expect("text node").line_height,
+        1.75
+    );
+    let still_saved = serde_json::to_string(&state.doc).expect("serialize document");
+    assert!(still_saved.contains("$font-body"), "{still_saved}");
+    assert!(still_saved.contains("$line-body"), "{still_saved}");
+    assert!(still_saved.contains("$radius-md"), "{still_saved}");
+}
+
+#[test]
 fn ref_instance_renders_component_subtree_at_instance_position() {
     // The P0 document-compat repro: a TS-authored .op with a reusable
     // component + a ref instance must render the instance's full

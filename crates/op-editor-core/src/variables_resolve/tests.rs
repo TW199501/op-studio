@@ -298,3 +298,189 @@ fn replace_refs_renames_and_freezes_font_family_links() {
     };
     assert_eq!(segments[0].font_family.as_deref(), Some("Noto Sans SC"));
 }
+
+fn number_var(n: f64) -> VariableDefinition {
+    VariableDefinition {
+        kind: VariableKind::Number,
+        value: VariableValue::Scalar(VariableScalar::Num(n)),
+    }
+}
+
+#[test]
+fn document_pass_resolves_and_roundtrips_font_size_and_radius_refs() {
+    let doc = doc_from(
+        r##"{"version":"1.0.0",
+          "variables":{
+            "font-body":{"type":"number","value":16},
+            "line-body":{"type":"number","value":1.5},
+            "radius-md":{"type":"number","value":12}
+          },
+          "children":[{"type":"frame","id":"f1","name":"f1","x":0,"y":0,
+            "width":100,"height":50,"cornerRadius":"$radius-md",
+            "children":[{"type":"text","id":"t1","name":"t1","content":"Hello",
+              "fontSize":"$font-body","lineHeight":"$line-body"}]}]}"##,
+    );
+    // The schema parses and re-serializes all refs without flattening them.
+    let saved = serde_json::to_string(&doc).expect("serialize");
+    assert!(saved.contains(r#""fontSize":"$font-body""#), "{saved}");
+    assert!(saved.contains(r#""lineHeight":"$line-body""#), "{saved}");
+    assert!(saved.contains(r#""cornerRadius":"$radius-md""#), "{saved}");
+    assert!(document_has_tokens(&doc));
+    assert!(roots_have_tokens(&doc.children));
+
+    let resolved = resolve_document_for_canvas(&doc, &Theme::new());
+    let PenNode::Frame(frame) = &resolved.children[0] else {
+        panic!("frame survives");
+    };
+    let Some(radius) = frame.container.corner_radius.as_ref() else {
+        panic!("radius survives");
+    };
+    assert_eq!(radius.uniform_px(), Some(12.0));
+    let Some(PenNode::Text(text)) = frame.children.as_ref().and_then(|c| c.first()) else {
+        panic!("text survives");
+    };
+    assert_eq!(text.font_size_px(), Some(16.0));
+    assert_eq!(text.line_height_value(), Some(1.5));
+    let out = serde_json::to_string(&resolved).expect("serialize resolved");
+    assert!(out.contains(r#""fontSize":16.0"#), "{out}");
+    assert!(out.contains(r#""lineHeight":1.5"#), "{out}");
+    assert!(out.contains(r#""cornerRadius":12.0"#), "{out}");
+    // Resolution only mutates the canvas clone; the authored document keeps
+    // its live links.
+    let original = serde_json::to_string(&doc).expect("serialize original");
+    assert!(original.contains("$font-body"), "{original}");
+    assert!(original.contains("$line-body"), "{original}");
+    assert!(original.contains("$radius-md"), "{original}");
+}
+
+#[test]
+fn unresolved_font_size_and_radius_refs_fall_back_safely() {
+    let doc = doc_from(
+        r##"{"version":"1.0.0","children":[{"type":"frame","id":"f1","width":10,
+          "height":10,"cornerRadius":"$missing","children":[
+            {"type":"text","id":"t1","content":"x","fontSize":"$missing",
+             "lineHeight":"$missing"}]}]}"##,
+    );
+    assert!(document_has_tokens(&doc));
+    let resolved = resolve_document_for_canvas(&doc, &Theme::new());
+    let PenNode::Frame(frame) = &resolved.children[0] else {
+        panic!("frame survives");
+    };
+    assert_eq!(
+        frame
+            .container
+            .corner_radius
+            .as_ref()
+            .and_then(|r| r.uniform_px()),
+        Some(0.0),
+        "unresolved radius paints square"
+    );
+    let Some(PenNode::Text(text)) = frame.children.as_ref().and_then(|c| c.first()) else {
+        panic!("text survives");
+    };
+    assert_eq!(text.font_size_px(), None, "unresolved size uses default");
+    assert_eq!(
+        text.line_height_value(),
+        None,
+        "unresolved line height uses default"
+    );
+}
+
+#[test]
+fn replace_refs_renames_and_freezes_font_size_and_radius_links() {
+    let mut doc = doc_from(
+        r##"{"version":"1.0.0",
+          "variables":{
+            "font-body":{"type":"number","value":16},
+            "line-body":{"type":"number","value":1.5},
+            "radius-md":{"type":"number","value":12}
+          },
+          "children":[{"type":"frame","id":"f1","width":10,"height":10,
+            "cornerRadius":"$radius-md","children":[
+              {"type":"text","id":"t1","content":"x","fontSize":"$font-body",
+               "lineHeight":"$line-body"}]}]}"##,
+    );
+    let vars = doc.variables.clone();
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "font-body",
+        Some("font-lead"),
+        vars.as_ref(),
+        &Theme::new(),
+    );
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "radius-md",
+        Some("radius-lg"),
+        vars.as_ref(),
+        &Theme::new(),
+    );
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "line-body",
+        Some("line-lead"),
+        vars.as_ref(),
+        &Theme::new(),
+    );
+    let PenNode::Frame(frame) = &doc.children[0] else {
+        panic!("frame survives");
+    };
+    assert!(matches!(
+        frame.container.corner_radius,
+        Some(jian_ops_schema::node::CornerRadius::Expression(ref e)) if e == "$radius-lg"
+    ));
+    let Some(PenNode::Text(text)) = frame.children.as_ref().and_then(|c| c.first()) else {
+        panic!("text survives");
+    };
+    assert_eq!(
+        text.font_size,
+        Some(NumberOrExpression::Expression("$font-lead".into()))
+    );
+    assert_eq!(
+        text.line_height,
+        Some(NumberOrExpression::Expression("$line-lead".into()))
+    );
+
+    // Delete freezes the current numeric value into the document.
+    let mut renamed = vars.clone().unwrap_or_default();
+    renamed.insert("font-lead".to_string(), number_var(18.0));
+    renamed.insert("line-lead".to_string(), number_var(1.8));
+    renamed.insert("radius-lg".to_string(), number_var(20.0));
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "font-lead",
+        None,
+        Some(&renamed),
+        &Theme::new(),
+    );
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "radius-lg",
+        None,
+        Some(&renamed),
+        &Theme::new(),
+    );
+    replace_variable_refs_in_tree(
+        &mut doc.children,
+        "line-lead",
+        None,
+        Some(&renamed),
+        &Theme::new(),
+    );
+    let PenNode::Frame(frame) = &doc.children[0] else {
+        panic!("frame survives");
+    };
+    assert_eq!(
+        frame
+            .container
+            .corner_radius
+            .as_ref()
+            .and_then(|r| r.uniform_px()),
+        Some(20.0)
+    );
+    let Some(PenNode::Text(text)) = frame.children.as_ref().and_then(|c| c.first()) else {
+        panic!("text survives");
+    };
+    assert_eq!(text.font_size_px(), Some(18.0));
+    assert_eq!(text.line_height_value(), Some(1.8));
+}

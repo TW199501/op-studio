@@ -212,7 +212,7 @@ fn a_single_line_run_with_oversized_leading_imports_clamped() {
     let PenNode::Text(text) = &root.children.as_ref().unwrap()[0] else {
         panic!("text run")
     };
-    let leading = text.line_height.expect("line height kept");
+    let leading = text.line_height_value().expect("line height kept");
     assert!(
         (leading - 15.5 / 14.0).abs() < 1e-9,
         "leading clamped to the glyph box, got {leading}"

@@ -475,11 +475,10 @@ fn normalize_corner_radius(
         }
     };
     match map.get("cornerRadius") {
-        Some(Value::String(s)) => {
-            let n = number_vars.get(s).copied().unwrap_or(0.0);
-            map.insert("cornerRadius".to_string(), serde_json::json!(n));
-            *changed = true;
-        }
+        // A scalar `$ref` is kept as a link: the schema's
+        // `CornerRadius::Expression` holds it and the canvas resolver
+        // substitutes the value at render time (issue #270).
+        Some(Value::String(_)) => {}
         Some(Value::Array(entries)) => {
             // Only rewrite if at least one entry is a `$ref` string (a plain
             // numeric `[f64; 4]` is already valid; leave it alone).
